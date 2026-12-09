@@ -3,6 +3,11 @@
 All notable changes to this extension are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- Fixed: after the editor was resized with the crosshair on, the crosshair lines stopped short of the
+  right and bottom edges until the mouse moved.
+
 ## [0.0.1] - 2026-12-09
 
 First release.

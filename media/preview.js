@@ -164,17 +164,17 @@
     chLabel.textContent = `${fmt(ux)}, ${fmt(uy)}`;
   }
 
-  stage.addEventListener('mousemove', (e) => {
-    lastMouse = { x: e.clientX, y: e.clientY };
-    if (!state.cross) return;
+  /** Sizes the crosshair to the stage and moves it to the last mouse position. */
+  function placeCross() {
+    if (!state.cross || !lastMouse) return;
     const r = stage.getBoundingClientRect();
     crosshair.hidden = false;
     crosshair.style.left = r.left + 'px';
     crosshair.style.top = r.top + 'px';
     crosshair.style.width = stage.clientWidth + 'px';
     crosshair.style.height = stage.clientHeight + 'px';
-    const x = Math.round(e.clientX - r.left);
-    const y = Math.round(e.clientY - r.top);
+    const x = Math.round(lastMouse.x - r.left);
+    const y = Math.round(lastMouse.y - r.top);
     chV.style.transform = `translateX(${x}px)`;
     chH.style.transform = `translateY(${y}px)`;
     // Keep the label inside the stage.
@@ -182,6 +182,11 @@
     const ly = y + 12 + 20 > stage.clientHeight ? y - 28 : y + 12;
     chLabel.style.transform = `translate(${lx}px, ${ly}px)`;
     updateCrossLabel();
+  }
+
+  stage.addEventListener('mousemove', (e) => {
+    lastMouse = { x: e.clientX, y: e.clientY };
+    placeCross();
   });
   stage.addEventListener('mouseleave', () => {
     lastMouse = null;
@@ -306,6 +311,8 @@
 
   new ResizeObserver(() => {
     if (state.fit) layout();
+    // The editor was resized (e.g. a side panel opened): the crosshair must cover the new stage.
+    placeCross();
   }).observe(stage);
 
   // ---- content -------------------------------------------------------------

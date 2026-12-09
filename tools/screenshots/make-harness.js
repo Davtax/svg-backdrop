@@ -50,12 +50,14 @@ const theme = `
   --vscode-editorWidget-background: #202020; --vscode-editorWidget-foreground: #cccccc; --vscode-editorWidget-border: #313131;
   --vscode-widget-shadow: rgba(0,0,0,.36); --vscode-contrastBorder: rgba(128,128,128,.5);
 }
+/* Fixed page size: headless Edge changes the viewport while capturing, which would move the layout. */
+html, body { width: 880px !important; height: 560px !important; }
 .vs-tabs { display: flex; flex: none; height: 35px; background: #181818; border-bottom: 1px solid #2b2b2b; font: 13px "Segoe UI", sans-serif; }
 .vs-tab { display: flex; align-items: center; gap: 6px; padding: 0 14px; color: #fff; background: #1f1f1f; border-top: 1px solid #0078d4; border-right: 1px solid #2b2b2b; }
 .vs-tab i { width: 14px; height: 14px; border-radius: 2px; background: #ffb13b; display: inline-block; }
 .vs-tab b { font-weight: normal; color: #9d9d9d; margin-left: 6px; }`;
 
-/** scenario: { name, bg, color, saved, mouse, menu, w, h } */
+/** scenario: { name, bg, color, saved, mouse: [x, y] in SVG user units, menu } */
 function page(s) {
   stored = { bg: s.bg, color: s.color || '#808080' };
   let html = provider.getHtml(webview, Uri.file(path.join(extDir, 'media')));
@@ -67,9 +69,11 @@ function page(s) {
       if (m.type === 'ready') setTimeout(() => {
         window.postMessage({ type: 'update', data: ${JSON.stringify(b64)}, w: 256, h: 256 }, '*');
         setTimeout(() => {
-          ${s.mouse ? `document.getElementById('stage').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: ${s.mouse[0]}, clientY: ${s.mouse[1]} }));` : ''}
+          ${s.mouse ? `const aim = () => requestAnimationFrame(() => { const r = document.getElementById('img').getBoundingClientRect(), k = r.width / 256;
+            document.getElementById('stage').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + ${s.mouse[0]} * k, clientY: r.top + ${s.mouse[1]} * k })); });
+          aim(); window.addEventListener('resize', () => setTimeout(aim, 50)); // keep the cursor on the same SVG point` : ''}
           ${s.menu ? `document.getElementById('zoomLabel').click();` : ''}
-        }, 200);
+        }, 800); // after headless Edge has settled the viewport size
       }, 50);
     } });
   </script>`;
