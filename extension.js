@@ -4,11 +4,11 @@
 const vscode = require('vscode');
 const crypto = require('crypto');
 
-const VIEW_TYPE = 'svgPreviewer.preview';
+const VIEW_TYPE = 'svgBackdrop.preview';
 const MAX_BYTES = 20 * 1024 * 1024;
 const BACKGROUNDS = ['checker', 'white', 'light', 'dark', 'black', 'custom'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const BG_KEY = 'svgPreviewer.background';
+const BG_KEY = 'svgBackdrop.background';
 
 /** @param {vscode.ExtensionContext} context */
 function activate(context) {
@@ -35,7 +35,7 @@ class SvgPreviewProvider {
    * @returns {{ bg: string, color: string }}
    */
   getBackground() {
-    const cfg = vscode.workspace.getConfiguration('svgPreviewer');
+    const cfg = vscode.workspace.getConfiguration('svgBackdrop');
     /** @type {{ bg?: unknown, color?: unknown }} */
     const stored = this.context.globalState.get(BG_KEY) || {};
     let bg = typeof stored.bg === 'string' ? stored.bg : cfg.get('defaultBackground', 'checker');

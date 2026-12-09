@@ -15,10 +15,10 @@ Keep it that way unless there is a strong reason. A `node_modules` or build-outp
 created inside OneDrive (put them under `C:\dev\` if they ever become necessary).
 
 - Run: press F5 ("Run Extension" in `.vscode/launch.json`). It opens the `test/` folder in an
-  Extension Development Host. Then right-click an SVG → "Open With…" → "SVG Previewer".
+  Extension Development Host. Then right-click an SVG → "Open With…" → "SVG Backdrop".
 - Syntax check: `node --check extension.js && node --check media/preview.js`
 - Package: `npx @vscode/vsce package`. Publishing steps are in `PUBLISHING.md`: publisher `davtax`,
-  repo `github.com/davtax/svg-previewer`; pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`,
+  repo `github.com/davtax/svg-backdrop`; pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`,
   which publishes with `vsce publish --oidc` (same setup as the Ferry extension). `README.md`
   (Marketplace page), `CHANGELOG.md` and `LICENSE` are shipped. `.vscodeignore` keeps `test/`,
   `.vscode/`, `CLAUDE.md`, `PUBLISHING.md` and `images/icon.svg` out of the `.vsix`. The icon is
@@ -31,7 +31,7 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
 
 ## Architecture
 
-- `extension.js` registers a `CustomReadonlyEditorProvider` (`svgPreviewer.preview`). It reads the
+- `extension.js` registers a `CustomReadonlyEditorProvider` (`svgBackdrop.preview`). It reads the
   file with `workspace.fs`, sends it to the webview as base64 (`{type:'update'}`) once the webview
   posts `{type:'ready'}`, and sends it again whenever a `FileSystemWatcher` sees the file change.
 - The extension also reads the SVG's intrinsic size (`svgSize()`, from `width`/`height` in px or
@@ -43,9 +43,9 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
   with Ctrl+wheel, centred on the cursor. Shortcuts: `+`/`-` step zoom, `0` fit, `1` actual size,
   `c` crosshair. Dragging pans. Zoom and crosshair are kept per tab in `vscode.setState`.
 - The background is shared by all previews: the webview posts `{type:'background', bg, color}`, the
-  extension checks it, stores it in `globalState` (`svgPreviewer.background`) and forwards it to the
+  extension checks it, stores it in `globalState` (`svgBackdrop.background`) and forwards it to the
   other open previews. New previews get the stored pick, otherwise the settings
-  `svgPreviewer.defaultBackground` / `svgPreviewer.customColor`, as `data-*` attributes on `<body>`.
+  `svgBackdrop.defaultBackground` / `svgBackdrop.customColor`, as `data-*` attributes on `<body>`.
 - `package.json` uses `priority: "option"`, so the built-in image preview stays the default. Users
   pick this one with "Reopen Editor With…" or `workbench.editorAssociations`.
 

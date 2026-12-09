@@ -14,6 +14,6 @@ First release.
 - Crosshair that shows the cursor position in SVG user units.
 - Live reload when the file changes on disk.
 - Keyboard shortcuts: `+` / `-`, `0`, `1`, `c`.
-- Settings `svgPreviewer.defaultBackground` and `svgPreviewer.customColor`.
+- Settings `svgBackdrop.defaultBackground` and `svgBackdrop.customColor`.
 - SVG shown only as an image under a strict Content Security Policy, so embedded scripts and external
   resources never run or load.

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="images/icon.png" width="128" alt="SVG Previewer logo">
+  <img src="images/icon.png" width="128" alt="SVG Backdrop logo">
 </p>
 
-<h1 align="center">SVG Previewer</h1>
+<h1 align="center">SVG Backdrop</h1>
 
 <p align="center">
   <b>See what an SVG really looks like, on the background you need.</b><br>
@@ -10,12 +10,12 @@
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=davtax.svg-previewer"><img src="https://vsmarketplacebadges.dev/version/davtax.svg-previewer.svg?label=Marketplace&color=1A86D6" alt="Marketplace version"></a>
-  <a href="https://marketplace.visualstudio.com/items?itemName=davtax.svg-previewer"><img src="https://vsmarketplacebadges.dev/installs-short/davtax.svg-previewer.svg?label=installs&color=1A86D6" alt="Installs"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=davtax.svg-backdrop"><img src="https://vsmarketplacebadges.dev/version/davtax.svg-backdrop.svg?label=Marketplace&color=1A86D6" alt="Marketplace version"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=davtax.svg-backdrop"><img src="https://vsmarketplacebadges.dev/installs-short/davtax.svg-backdrop.svg?label=installs&color=1A86D6" alt="Installs"></a>
   <img src="https://img.shields.io/badge/license-MIT-FFB547" alt="MIT license">
 </p>
 
-SVG Previewer is a viewer for `.svg` files inside VS Code. White icons vanish on a white page and
+SVG Backdrop is a viewer for `.svg` files inside VS Code. White icons vanish on a white page and
 black ones on a dark theme; here you switch the background with one click and check transparency,
 size and alignment.
 
@@ -35,18 +35,18 @@ size and alignment.
 
 ## Usage
 
-1. Right-click an `.svg` file in the Explorer and choose **Open With… → SVG Previewer**.
+1. Right-click an `.svg` file in the Explorer and choose **Open With… → SVG Backdrop**.
    With the file already open, run **View: Reopen Editor With…** from the Command Palette.
 2. Pick a background in the toolbar.
 
 ### Make it the default for SVG files
 
 When you choose **Open With…**, select **Configure default editor for '*.svg'…** and pick
-**SVG Previewer**. Or add this to your `settings.json`:
+**SVG Backdrop**. Or add this to your `settings.json`:
 
 ```json
 "workbench.editorAssociations": {
-  "*.svg": "svgPreviewer.preview"
+  "*.svg": "svgBackdrop.preview"
 }
 ```
 
@@ -67,12 +67,12 @@ Click the preview first so it has focus.
 
 | Setting                           | Default   | Description                                                                                       |
 |-----------------------------------|-----------|---------------------------------------------------------------------------------------------------|
-| `svgPreviewer.defaultBackground`  | `checker` | Background used until you pick one in the toolbar: `checker`, `white`, `light`, `dark`, `black` or `custom`. |
-| `svgPreviewer.customColor`        | `#808080` | Color of the `custom` background, as `#rrggbb`.                                                   |
+| `svgBackdrop.defaultBackground`  | `checker` | Background used until you pick one in the toolbar: `checker`, `white`, `light`, `dark`, `black` or `custom`. |
+| `svgBackdrop.customColor`        | `#808080` | Color of the `custom` background, as `#rrggbb`.                                                   |
 
 ## Security
 
-SVG files can contain scripts and links to external resources. SVG Previewer never runs them:
+SVG files can contain scripts and links to external resources. SVG Backdrop never runs them:
 
 - The SVG is displayed only as an `<img>` with a `data:` URL. Browsers do not run scripts or load
   external resources for SVGs shown as images.
@@ -96,11 +96,11 @@ There is no build step and there are no dependencies: plain JavaScript.
 
 ```bash
 node --check extension.js && node --check media/preview.js
-npx @vscode/vsce package   # builds svg-previewer-x.y.z.vsix
+npx @vscode/vsce package   # builds svg-backdrop-x.y.z.vsix
 ```
 
 Press <kbd>F5</kbd> in VS Code to start an Extension Development Host with the test SVGs in `test/`.
-To install the packaged extension, run `code --install-extension svg-previewer-0.0.1.vsix`.
+To install the packaged extension, run `code --install-extension svg-backdrop-0.0.1.vsix`.
 
 ## License
 

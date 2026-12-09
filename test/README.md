@@ -1,6 +1,6 @@
 # Manual tests
 
-Press F5, open each file with "Open With…" → "SVG Previewer", and compare with the expected result.
+Press F5, open each file with "Open With…" → "SVG Backdrop", and compare with the expected result.
 For the security files, also open **Developer: Open Webview Developer Tools** → Network: no request
 may appear.
 
