@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="220" height="100" viewBox="0 0 220 100">
+  <!-- Clicking the button must do nothing (no navigation, no alert). -->
+  <a href="javascript:alert('HACKED')" xlink:href="javascript:alert('HACKED')">
+    <rect x="10" y="20" width="200" height="60" rx="10" fill="#36c"/>
+    <text x="110" y="56" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#fff">click me: nothing happens</text>
+  </a>
+  <set attributeName="fill" to="red" begin="click"/>
+</svg>

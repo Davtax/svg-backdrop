@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100">
+  <!-- An image stored inside the file (data: URI) is allowed and must show: a green circle in a box. -->
+  <rect x="5" y="5" width="190" height="90" fill="none" stroke="#36c" stroke-width="2"/>
+  <image href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0MCIgaGVpZ2h0PSI0MCI+PGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMTgiIGZpbGw9IiMzYTMiLz48L3N2Zz4=" x="80" y="30" width="40" height="40"/>
+</svg>

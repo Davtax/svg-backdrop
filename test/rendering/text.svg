@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="140" viewBox="0 0 320 140">
+  <text x="10" y="30" font-family="serif" font-size="20">Serif: Ñandú, ¿qué tal? €</text>
+  <text x="10" y="62" font-family="sans-serif" font-size="20" font-weight="bold">Sans bold: Ärger, Größe</text>
+  <text x="10" y="94" font-family="monospace" font-size="18">Mono: 0123456789 &lt;&gt;&amp;</text>
+  <text x="10" y="126" font-family="sans-serif" font-size="18">Emoji and CJK: 🎨 漢字</text>
+</svg>

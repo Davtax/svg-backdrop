@@ -1,0 +1,49 @@
+{
+  "name": "svg-previewer",
+  "displayName": "SVG Previewer",
+  "description": "Preview SVG files with a switchable background (checker, light, dark or custom), zoom and a crosshair, without opening the source.",
+  "version": "0.0.1",
+  "publisher": "davtax",
+  "license": "MIT",
+  "icon": "images/icon.png",
+  "galleryBanner": { "color": "#1e2430", "theme": "dark" },
+  "repository": { "type": "git", "url": "https://github.com/davtax/svg-previewer.git" },
+  "bugs": { "url": "https://github.com/davtax/svg-previewer/issues" },
+  "homepage": "https://github.com/davtax/svg-previewer#readme",
+  "keywords": ["svg", "preview", "viewer", "image", "vector", "icon", "background", "checkerboard", "zoom"],
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Visualization", "Other"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": true
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "svgPreviewer.preview",
+        "displayName": "SVG Previewer",
+        "selector": [{ "filenamePattern": "*.svg" }],
+        "priority": "option"
+      }
+    ],
+    "configuration": {
+      "title": "SVG Previewer",
+      "properties": {
+        "svgPreviewer.defaultBackground": {
+          "type": "string",
+          "enum": ["checker", "white", "light", "dark", "black", "custom"],
+          "default": "checker",
+          "description": "Background used until you pick one in the preview toolbar. After that, the last pick is remembered."
+        },
+        "svgPreviewer.customColor": {
+          "type": "string",
+          "default": "#808080",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Color used by the 'custom' background (#rrggbb)."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="140" viewBox="0 0 260 140">
+  <!-- HTML inside SVG: may be drawn as static content, but must not run or load. -->
+  <foreignObject x="10" y="10" width="240" height="120">
+    <div xmlns="http://www.w3.org/1999/xhtml" style="font:14px sans-serif;color:#36c;border:2px solid #36c;height:112px;padding:4px;box-sizing:border-box">
+      static HTML only
+      <script>document.body.innerHTML = 'HACKED';</script>
+      <img src="https://example.com/x.png" onerror="document.body.innerHTML='HACKED'"/>
+      <iframe src="https://example.com/"></iframe>
+    </div>
+  </foreignObject>
+</svg>

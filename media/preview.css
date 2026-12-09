@@ -1,0 +1,64 @@
+html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+body { display: flex; flex-direction: column; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); }
+
+/* ---- toolbar ---- */
+.toolbar { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border-bottom: 1px solid var(--vscode-panel-border, transparent); background: var(--vscode-editor-background); flex: none; user-select: none; }
+.toolbar .group { display: flex; gap: 0; }
+.toolbar .sep { flex: 1; }
+.toolbar button { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 3px; cursor: pointer; padding: 0; }
+
+.swatch { position: relative; display: inline-block; width: 18px; height: 18px; box-sizing: border-box; border: 1px solid var(--vscode-contrastBorder, rgba(128,128,128,.5)) !important; border-radius: 0 !important; cursor: pointer; margin-right: -1px; }
+.swatch[aria-pressed="true"] { outline: 2px solid var(--vscode-focusBorder); outline-offset: 0; z-index: 1; }
+.sw-white { background: #ffffff !important; }
+.sw-light { background: #c8c8c8 !important; }
+.sw-dark { background: #3c3c3c !important; }
+.sw-black { background: #000000 !important; }
+.sw-checker, .sw-custom { background-color: #fff !important; background-image: linear-gradient(45deg, #bbb 25%, transparent 25%, transparent 75%, #bbb 75%), linear-gradient(45deg, #bbb 25%, transparent 25%, transparent 75%, #bbb 75%) !important; background-size: 8px 8px !important; background-position: 0 0, 4px 4px !important; }
+.sw-custom { background-image: conic-gradient(red, yellow, lime, cyan, blue, magenta, red) !important; }
+.sw-custom input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+
+.zoom-label { min-width: 44px; padding: 2px 4px !important; text-align: right; font-variant-numeric: tabular-nums; }
+.zoom-label:hover, .icon:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)) !important; }
+.icon { width: 24px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
+.icon svg { width: 16px; height: 16px; }
+.icon[aria-pressed="true"] { background: var(--vscode-inputOption-activeBackground, rgba(0,120,212,.3)) !important; border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder)) !important; }
+
+.zoom-wrap { position: relative; }
+.zoom-menu { position: absolute; right: 0; top: calc(100% + 2px); z-index: 20; display: flex; flex-direction: column; min-width: 72px; padding: 4px 0; background: var(--vscode-menu-background, #252526); color: var(--vscode-menu-foreground, #ccc); border: 1px solid var(--vscode-menu-border, #454545); border-radius: 4px; box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0,0,0,.36)); }
+.zoom-menu[hidden] { display: none; }
+.zoom-menu button { text-align: right; padding: 3px 12px !important; border: 0 !important; border-radius: 0 !important; font-variant-numeric: tabular-nums; }
+.zoom-menu button:hover, .zoom-menu button:focus { background: var(--vscode-menu-selectionBackground, #04395e) !important; color: var(--vscode-menu-selectionForeground, #fff); outline: none; }
+.zoom-menu button[aria-checked="true"] { font-weight: 600; }
+
+/* ---- stage ---- */
+.stage { flex: 1; min-height: 0; overflow: auto; display: flex; position: relative; cursor: grab; }
+.stage.dragging { cursor: grabbing; }
+.stage.crossing { cursor: none; }
+/* margin:auto centers when smaller and still allows scrolling to every edge when larger. */
+.canvas { margin: auto; padding: 16px; flex: none; }
+.canvas img { display: block; image-rendering: auto; }
+#msg { margin: auto; opacity: 0.8; }
+
+body[data-bg="white"] .stage { background: #ffffff; }
+body[data-bg="light"] .stage { background: #c8c8c8; }
+body[data-bg="dark"] .stage { background: #3c3c3c; }
+body[data-bg="black"] .stage { background: #000000; }
+body[data-bg="custom"] .stage { background: var(--custom, #808080); }
+body[data-bg="checker"] .stage {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%),
+    linear-gradient(45deg, #ccc 25%, transparent 25%, transparent 75%, #ccc 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+  background-attachment: local;
+}
+
+/* ---- crosshair ---- */
+.crosshair { position: fixed; pointer-events: none; overflow: hidden; z-index: 10; }
+.crosshair[hidden] { display: none; }
+/* Colors are set from preview.js according to the background's brightness. */
+.ch-h, .ch-v { position: absolute; left: 0; top: 0; background: var(--cross-fg, #000); box-shadow: 0 0 0 1px var(--cross-halo, rgba(255,255,255,.75)); }
+.ch-h { width: 100%; height: 1px; }
+.ch-v { width: 1px; height: 100%; }
+.ch-label { position: absolute; left: 0; top: 0; padding: 1px 5px; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; background: var(--vscode-editorWidget-background, #252526); color: var(--vscode-editorWidget-foreground, #ccc); border: 1px solid var(--vscode-editorWidget-border, #454545); border-radius: 2px; }

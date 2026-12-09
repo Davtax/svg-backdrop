@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150" viewBox="0 0 300 150">
+  <defs>
+    <linearGradient id="lg"><stop offset="0" stop-color="#f90"/><stop offset="1" stop-color="#36c"/></linearGradient>
+    <radialGradient id="rg"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#c36" stop-opacity="0"/></radialGradient>
+    <pattern id="pt" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="3" fill="#3a3"/></pattern>
+    <filter id="blur"><feGaussianBlur stdDeviation="3"/></filter>
+    <clipPath id="clip"><circle cx="250" cy="75" r="40"/></clipPath>
+  </defs>
+  <rect x="10" y="10" width="80" height="130" fill="url(#lg)"/>
+  <circle cx="140" cy="75" r="40" fill="url(#rg)" filter="url(#blur)"/>
+  <rect x="200" y="25" width="100" height="100" fill="url(#pt)" clip-path="url(#clip)"/>
+</svg>

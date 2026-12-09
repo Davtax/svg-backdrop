@@ -1,0 +1,10 @@
+.vscode/**
+.github/**
+test/**
+images/**
+!images/icon.png
+CLAUDE.md
+PUBLISHING.md
+.gitignore
+*.vsix
+*.code-workspace

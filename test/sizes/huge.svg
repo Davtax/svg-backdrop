@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="6000" height="4000" viewBox="0 0 6000 4000">
+  <rect width="6000" height="4000" fill="#fde"/>
+  <path d="M0 0L6000 4000M6000 0L0 4000" stroke="#c36" stroke-width="20"/>
+  <circle cx="3000" cy="2000" r="200" fill="#c36"/>
+  <text x="3000" y="1700" text-anchor="middle" font-family="sans-serif" font-size="160">6000 × 4000</text>
+  <text x="20" y="160" font-family="sans-serif" font-size="140">top left</text>
+  <text x="5980" y="3960" text-anchor="end" font-family="sans-serif" font-size="140">bottom right</text>
+</svg>

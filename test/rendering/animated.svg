@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <!-- SMIL and CSS animation both keep running in image mode. -->
+  <style>@keyframes pulse { 50% { opacity: .2 } } .p { animation: pulse 1.5s infinite }</style>
+  <g transform="translate(80 80)">
+    <rect x="-8" y="-60" width="16" height="50" rx="8" fill="#36c">
+      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="2s" repeatCount="indefinite"/>
+    </rect>
+    <circle r="12" fill="#f90" class="p"/>
+  </g>
+</svg>

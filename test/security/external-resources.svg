@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="120" viewBox="0 0 240 120">
+  <!-- Every reference below points outside the file. None may load. -->
+  <style>
+    @import url("https://example.com/evil.css");
+    @font-face { font-family: Remote; src: url("https://example.com/font.woff2"); }
+    rect { fill: url("https://example.com/paint.svg#p"); }
+  </style>
+  <image href="https://example.com/a.png" width="240" height="120"/>
+  <image xlink:href="https://example.com/b.png" width="240" height="120"/>
+  <use href="https://example.com/sprite.svg#icon"/>
+  <rect x="10" y="10" width="220" height="100" stroke="#36c" stroke-width="4"/>
+  <text x="120" y="66" text-anchor="middle" font-family="Remote, sans-serif" font-size="16" fill="#36c">no remote content</text>
+</svg>

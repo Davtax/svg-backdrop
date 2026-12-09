@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <pattern id="checker" width="32" height="32" patternUnits="userSpaceOnUse">
+      <rect width="32" height="32" fill="#ffffff"/>
+      <rect width="16" height="16" fill="#cfd4dc"/>
+      <rect x="16" y="16" width="16" height="16" fill="#cfd4dc"/>
+    </pattern>
+    <clipPath id="tile">
+      <rect x="8" y="8" width="240" height="240" rx="44"/>
+    </clipPath>
+    <linearGradient id="shape" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb627"/>
+      <stop offset="1" stop-color="#ff5e3a"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#tile)">
+    <!-- Background switch: checker on the top left, dark on the bottom right. -->
+    <rect x="8" y="8" width="240" height="240" fill="url(#checker)"/>
+    <path d="M248 8 L248 248 L8 248 Z" fill="#1e2430"/>
+  </g>
+  <rect x="8" y="8" width="240" height="240" rx="44" fill="none" stroke="#1e2430" stroke-width="6"/>
+
+  <!-- Vector shape with a Bézier handle. -->
+  <path d="M64 176 C 64 96, 120 64, 192 72 C 176 120, 160 176, 64 176 Z"
+        fill="url(#shape)" stroke="#ffffff" stroke-width="6" stroke-linejoin="round"/>
+  <line x1="64" y1="176" x2="64" y2="96" stroke="#2f80ed" stroke-width="5" stroke-linecap="round"/>
+  <circle cx="64" cy="96" r="9" fill="#2f80ed" stroke="#ffffff" stroke-width="4"/>
+  <rect x="53" y="165" width="22" height="22" fill="#ffffff" stroke="#2f80ed" stroke-width="5"/>
+  <rect x="181" y="61" width="22" height="22" fill="#ffffff" stroke="#2f80ed" stroke-width="5"/>
+</svg>

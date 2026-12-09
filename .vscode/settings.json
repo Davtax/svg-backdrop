@@ -1,0 +1,5 @@
+{
+  // The debugger's network view makes the Extension Development Host crash
+  // (exit code 134, "Missing dataLength in event" in node:inspector).
+  "debug.javascript.enableNetworkView": false
+}

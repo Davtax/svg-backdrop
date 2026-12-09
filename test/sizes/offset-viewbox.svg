@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="-100 -100 200 200">
+  <rect x="-100" y="-100" width="200" height="200" fill="#eef"/>
+  <path d="M-100 0H100M0 -100V100" stroke="#36c" stroke-width="2"/>
+  <circle r="40" fill="none" stroke="#36c" stroke-width="4"/>
+  <text x="4" y="-6" font-family="sans-serif" font-size="12">0,0 is the centre</text>
+</svg>
