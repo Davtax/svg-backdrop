@@ -1,0 +1,8 @@
+[
+  { "name": "checker-crosshair", "bg": "checker", "saved": { "cross": true }, "mouse": [555, 212] },
+  { "name": "white", "bg": "white" },
+  { "name": "checker", "bg": "checker" },
+  { "name": "dark", "bg": "dark" },
+  { "name": "custom", "bg": "custom", "color": "#1b998b" },
+  { "name": "black-zoom-menu", "bg": "black", "saved": { "fit": false, "zoom": 1 }, "menu": true }
+]

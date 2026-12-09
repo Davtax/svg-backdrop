@@ -48,6 +48,14 @@ appears on the Marketplace a few minutes after the workflow finishes.
 | `images/icon.svg`   | Source of the icon. Not packaged.                               |
 | `.vscodeignore`     | Files left out of the `.vsix`.                                  |
 
+The README screenshots (`images/screenshot-*.png`) are rendered from the real webview code with
+`images/icon.svg` as the example file. Regenerate them after changing the toolbar or the icon
+(needs Node, Microsoft Edge and ImageMagick; run in Git Bash):
+
+```sh
+bash tools/screenshots/shoot.sh
+```
+
 To regenerate the icon after editing `images/icon.svg`:
 
 ```sh

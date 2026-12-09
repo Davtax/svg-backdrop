@@ -1,6 +1,7 @@
 .vscode/**
 .github/**
 test/**
+tools/**
 images/**
 !images/icon.png
 CLAUDE.md

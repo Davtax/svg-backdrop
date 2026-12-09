@@ -23,7 +23,8 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
   (Marketplace page), `CHANGELOG.md` and `LICENSE` are shipped. `.vscodeignore` keeps `test/`,
   `.vscode/`, `CLAUDE.md`, `PUBLISHING.md` and `images/icon.svg` out of the `.vsix`. The icon is
   `images/icon.png`, rendered from `images/icon.svg` (the Marketplace does not accept SVG icons).
-  Update the README when features, shortcuts or settings change.
+  Update the README when features, shortcuts or settings change, and rerun
+  `bash tools/screenshots/shoot.sh` (README screenshots, from the real webview) when the UI changes.
 - There are no automated tests. `test/` holds manual test files in `security/`, `sizes/`,
   `rendering/` and `errors/`; `test/README.md` says what each must show. The key one is
   `test/security/malicious.svg`: a green circle reading "safe", with no red background, no "HACKED"

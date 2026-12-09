@@ -15,6 +15,8 @@
   <img src="https://img.shields.io/badge/license-MIT-FFB547" alt="MIT license">
 </p>
 
+![The extension's own logo in SVG Backdrop, on the checkerboard background with the crosshair showing SVG coordinates](images/screenshot-crosshair.png)
+
 SVG Backdrop is a viewer for `.svg` files inside VS Code. White icons vanish on a white page and
 black ones on a dark theme; here you switch the background with one click and check transparency,
 size and alignment.
@@ -32,6 +34,18 @@ size and alignment.
   another program.
 - **Safe:** the SVG is shown as an image, so scripts, event handlers and external resources inside it
   never run or load (see [Security](#security)).
+
+### One SVG, any background
+
+The same logo on the checkerboard, white, dark gray and a custom background:
+
+![The logo on checkerboard, white, dark gray and teal backgrounds](images/screenshot-backgrounds.png)
+
+### Zoom
+
+Pick a preset from the zoom menu, fit the image to the window or show it at its actual size:
+
+![Zoom menu open over the logo on a black background, at 100%](images/screenshot-zoom.png)
 
 ## Usage
 
