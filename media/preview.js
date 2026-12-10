@@ -37,6 +37,9 @@
     fit: saved.fit !== false,
     zoom: typeof saved.zoom === 'number' && saved.zoom >= MIN_ZOOM && saved.zoom <= MAX_ZOOM ? saved.zoom : 1,
     cross: saved.cross === true,
+    // Scroll position when zoomed in, restored when the tab is shown again.
+    sx: typeof saved.sx === 'number' && saved.sx >= 0 ? saved.sx : 0,
+    sy: typeof saved.sy === 'number' && saved.sy >= 0 ? saved.sy : 0,
   };
 
   /**
@@ -321,6 +324,22 @@
     e.preventDefault();
   });
 
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let scrollTimer;
+  stage.addEventListener(
+    'scroll',
+    () => {
+      if (!loaded) return;
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        state.sx = stage.scrollLeft;
+        state.sy = stage.scrollTop;
+        save();
+      }, 150);
+    },
+    { passive: true }
+  );
+
   new ResizeObserver(() => {
     if (state.fit) layout();
     // The editor was resized (e.g. a side panel opened): the crosshair must cover the new stage.
@@ -336,6 +355,21 @@
     && v.slice(0, 2).every((n) => typeof n === 'number' && Math.abs(n) < 1e6)
     && validSize(v[2]) && validSize(v[3]);
 
+  /** Shows the page, once: everything that was laid out while it was hidden appears in one frame. */
+  function reveal() {
+    clearTimeout(revealTimer);
+    body.classList.remove('pending', 'loading');
+  }
+  // A large SVG can take a while: show the toolbar and a note rather than nothing.
+  const revealTimer = setTimeout(() => {
+    if (!body.classList.contains('pending')) return;
+    body.classList.replace('pending', 'loading');
+    if (!loaded && msg.hidden) {
+      msg.textContent = 'Loading…';
+      msg.hidden = false;
+    }
+  }, 400);
+
   /** @param {string} text */
   function showError(text) {
     loaded = false;
@@ -343,15 +377,18 @@
     msg.hidden = false;
     msg.textContent = text; // textContent, never innerHTML
     layout();
+    reveal();
   }
 
   /** Counts updates, so a slow decode can't replace a newer image. */
   let shown = 0;
+  /** The scroll position saved in the tab's state is restored only on the first image. */
+  let restoreScroll = true;
 
   /**
-   * Decodes the SVG off-screen and only then shows it: no broken-image icon
-   * while loading, and no blank frame when the file is reloaded.
-   * @param {string} data base64, already checked
+   * Decodes the SVG and only then shows it: no broken-image icon while loading,
+   * and no blank frame when the file is reloaded.
+   * @param {string | null} data base64, already checked; null for the image already in the page
    * @param {{w:number,h:number,vb?:number[]}} next intrinsic size and viewBox
    */
   async function show(data, next) {
@@ -359,12 +396,16 @@
     // An SVG shown through <img> is rendered as a static image: its scripts
     // don't run, it can't handle events, and it can't load external
     // resources. The markup never becomes part of this page.
-    const url = 'data:image/svg+xml;base64,' + data;
-    const probe = new Image();
-    probe.src = url;
+    const url = data === null ? '' : 'data:image/svg+xml;base64,' + data;
+    // A new version is decoded off-screen, so the old one stays until it's ready.
+    let target = img;
+    if (data !== null) {
+      target = new Image();
+      target.src = url;
+    }
     let ok = true;
     try {
-      await probe.decode();
+      await target.decode();
     } catch {
       ok = false;
     }
@@ -374,21 +415,33 @@
       return;
     }
     size = next;
-    img.src = url; // already decoded: shows at once
+    if (data !== null) img.src = url; // already decoded: shows at once
     msg.hidden = true;
     canvas.hidden = false;
     loaded = true;
     layout();
+    if (restoreScroll) {
+      restoreScroll = false;
+      if (!state.fit) {
+        stage.scrollLeft = state.sx;
+        stage.scrollTop = state.sy;
+      }
+    }
     placeCross();
+    reveal();
   }
+
+  /** @param {unknown} w @param {unknown} h @param {unknown} vb */
+  const sizeOf = (w, h, vb) => ({
+    ...(validSize(w) && validSize(h) ? { w: /** @type {number} */ (w), h: /** @type {number} */ (h) } : { w: 300, h: 150 }),
+    vb: validViewBox(vb) ? vb.slice() : undefined,
+  });
 
   window.addEventListener('message', (event) => {
     const m = event.data;
     if (!m || typeof m !== 'object') return;
     if (m.type === 'update' && typeof m.data === 'string' && B64.test(m.data)) {
-      const next = validSize(m.w) && validSize(m.h) ? { w: m.w, h: m.h } : { w: 300, h: 150 };
-      const vb = validViewBox(m.vb) ? m.vb.slice() : undefined;
-      show(m.data, { ...next, vb });
+      show(m.data, sizeOf(m.w, m.h, m.vb));
     } else if (m.type === 'background' && BACKGROUNDS.includes(m.bg) && HEX.test(m.color)) {
       // Picked in another preview.
       state.bg = m.bg;
@@ -407,5 +460,13 @@
   applyBackground();
   applyCross();
   layout();
-  vscode.postMessage({ type: 'ready' });
+  // The extension puts the file in the page (data URL and size); the image has been
+  // loading since the HTML was parsed. Without it (an error), the file comes as a message.
+  const inPage = img.getAttribute('src') ? Number(body.dataset.v) || 0 : 0;
+  if (inPage) {
+    const vb = (body.dataset.vb || '').split(' ').map(Number);
+    show(null, sizeOf(Number(body.dataset.w), Number(body.dataset.h), vb));
+  }
+  // The extension answers only if it has a newer version (or an error) than the page.
+  vscode.postMessage({ type: 'ready', v: inPage });
 })();

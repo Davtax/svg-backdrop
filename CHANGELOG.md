@@ -3,6 +3,21 @@
 All notable changes to this extension are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-10
+
+- Changed: the Marketplace display name is now just "SVG Backdrop".
+- Fixed: switching between SVG tabs flashed. A preview in a background tab was destroyed, and showing
+  its tab again rebuilt it: a blank editor, then the background without the image, then the image.
+  Previews in background tabs now stay loaded (new setting `svgBackdrop.keepTabsLoaded`, on by
+  default; turn it off to save memory with many SVG tabs open), so switching back is instant.
+- Faster: the SVG is now part of the preview page itself, so a preview that opens (or is rebuilt)
+  shows the image in its first frame, without waiting for a message from the extension, and appears
+  in one step instead of toolbar, then background, then image. A file that takes long to render shows
+  "Loading…". The compare view also appears in one step, once both versions are ready.
+- Changed: the scroll position of a zoomed-in preview is kept when you come back to its tab.
+- Fixed: saving from editors that replace the file (delete, then create) briefly showed
+  "File was deleted." in the preview.
+
 ## [0.1.0] - 2026-12-10
 
 - Added: compare view for two versions of an SVG, with side by side, swipe, onion-skin and difference

@@ -1,4 +1,10 @@
 html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+/* VS Code rebuilds the page each time its tab is shown. Until the image is decoded and
+   laid out, nothing is painted, so the tab goes from empty straight to the finished view
+   (no background without its image, no toolbar on its own). A slow file shows the
+   toolbar and "Loading…" after a moment, still without the background. */
+body.pending { visibility: hidden; }
+body.loading .stage { background: none !important; }
 body { display: flex; flex-direction: column; font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); color: var(--vscode-foreground); }
 
 /* ---- toolbar ---- */

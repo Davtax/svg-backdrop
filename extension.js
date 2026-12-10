@@ -8,6 +8,7 @@ const VIEW_TYPE = 'svgBackdrop.preview';
 const MAX_BYTES = 20 * 1024 * 1024;
 const BACKGROUNDS = ['checker', 'white', 'light', 'dark', 'black', 'custom'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
+const B64 = /^[A-Za-z0-9+/=]*$/;
 const BG_KEY = 'svgBackdrop.background';
 const COMPARE_TYPE = 'svgBackdrop.compare';
 
@@ -23,8 +24,15 @@ function activate(context) {
   const command = (id, fn) => vscode.commands.registerCommand(id, fn);
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
-      webviewOptions: { retainContextWhenHidden: false },
+      // Read once: VS Code takes this option only when the provider is registered.
+      webviewOptions: { retainContextWhenHidden: keepTabsLoaded() },
       supportsMultipleEditorsPerDocument: true,
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration('svgBackdrop.keepTabsLoaded')) return;
+      vscode.window
+        .showInformationMessage('Reload the window to apply the SVG Backdrop setting "Keep Tabs Loaded".', 'Reload Window')
+        .then((pick) => pick && vscode.commands.executeCommand('workbench.action.reloadWindow'));
     }),
     command('svgBackdrop.compareDiff', (arg) => compareDiff(provider, arg)),
     command('svgBackdrop.compareWithHead', (arg) => compareWithGit(provider, arg, false)),
@@ -34,6 +42,15 @@ function activate(context) {
     ...redirectDiffs(provider)
   );
 }
+
+/**
+ * Whether previews in background tabs stay loaded. A webview that isn't kept is
+ * destroyed when its tab is hidden and rebuilt when shown, and the editor is
+ * blank while VS Code builds it: switching between SVG tabs then blinks. VS
+ * Code's own image preview is part of the workbench and has no such step.
+ * Keeping them costs memory per open preview, so it can be turned off.
+ */
+const keepTabsLoaded = () => vscode.workspace.getConfiguration('svgBackdrop').get('keepTabsLoaded', true) !== false;
 
 // ---- compare commands ------------------------------------------------------
 
@@ -309,15 +326,16 @@ function cachedRead(uri) {
 }
 
 /**
- * Calls `onChange` when the file changes on disk. A save often fires several
- * events in a row, so they are merged into one call. Read-only file systems
- * (such as a Git revision) never change, so they aren't watched.
+ * Calls `onChange` when the file changes, is created or is deleted. A save often
+ * fires several events in a row (some editors save by deleting and re-creating the
+ * file), so they are merged into one call: the file is read once it has settled,
+ * and an atomic save never shows "File not found" in between. Read-only file
+ * systems (such as a Git revision) never change, so they aren't watched.
  * @param {vscode.Uri} uri
  * @param {() => void} onChange
- * @param {() => void} onDelete
  * @returns {vscode.Disposable[]}
  */
-function watchFile(uri, onChange, onDelete) {
+function watchFile(uri, onChange) {
   if (vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false) return [];
   try {
     /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -332,7 +350,7 @@ function watchFile(uri, onChange, onDelete) {
       watcher,
       watcher.onDidChange(changed),
       watcher.onDidCreate(changed),
-      watcher.onDidDelete(onDelete),
+      watcher.onDidDelete(changed),
       { dispose: () => clearTimeout(timer) },
     ];
   } catch {
@@ -351,6 +369,15 @@ class SvgPreviewProvider {
     this.previews = new Map();
     /** Called when a preview is created or becomes visible. */
     this.onPreviewShown = () => {};
+    /** Previews stay loaded while hidden (as registered in activate()). */
+    this.retain = keepTabsLoaded();
+    /**
+     * For panels that aren't kept loaded while hidden: sets the HTML again, with the
+     * current background. Such a hidden webview gets no messages, so a background
+     * picked meanwhile must be in the HTML it is rebuilt from.
+     * @type {Map<vscode.WebviewPanel, () => void>}
+     */
+    this.rebuild = new Map();
   }
 
   /**
@@ -393,47 +420,77 @@ class SvgPreviewProvider {
     // Scripts are needed only for our own toolbar. The SVG itself is never
     // loaded as a document: the webview gets its bytes and shows them as an <img>.
     webview.options = { enableScripts: true, localResourceRoots: [mediaRoot] };
-    // Start reading now, while the webview loads, rather than after it says it's ready.
-    const file = cachedRead(document.uri);
-    file.get();
-    webview.html = this.getHtml(webview, mediaRoot);
 
-    const send = async () => {
-      const r = await file.get();
-      if ('error' in r) webview.postMessage({ type: 'error', message: r.error });
-      else webview.postMessage({ type: 'update', ...r });
+    // The file goes into the HTML itself, as the <img> data URL, so the image is there
+    // from the first frame, without a round trip to the extension host. This matters
+    // whenever VS Code builds the webview from this HTML: when the preview opens, and
+    // each time its tab is shown again if previews aren't kept loaded (keepTabsLoaded).
+    let closed = false;
+    const closing = panel.onDidDispose(() => (closed = true));
+    let content = await readSvg(document.uri);
+    closing.dispose();
+    if (closed) return;
+    /** Number of the latest read; the webview reports which one it shows. */
+    let version = 1;
+    /**
+     * The file changed while the webview was running: it got the new file as a
+     * message, so the HTML still has the old one. If the webview isn't kept while
+     * hidden, the HTML is renewed once the tab is hidden, where setting it causes no
+     * reload on screen. A kept webview gets every change as a message; should VS
+     * Code still rebuild it from old HTML, it reports the old version when ready.
+     */
+    let stale = false;
+    const setHtml = () => {
+      webview.html = this.getHtml(webview, mediaRoot, content, version);
+      stale = false;
+    };
+    setHtml();
+
+    const send = () => {
+      if ('error' in content) webview.postMessage({ type: 'error', message: content.error, v: version });
+      else webview.postMessage({ type: 'update', v: version, ...content });
     };
 
     /** @type {vscode.Disposable[]} */
     const disposables = [];
+    let disposed = false;
+    let reads = 0;
 
     disposables.push(
       webview.onDidReceiveMessage((msg) => {
         if (!msg || typeof msg !== 'object') return;
-        if (msg.type === 'ready') send();
-        else this.onBackground(panel, msg);
+        // An error is never put in the HTML, and a webview rebuilt from stale HTML needs the newer file.
+        if (msg.type === 'ready') {
+          if (msg.v !== version || 'error' in content) send();
+        } else this.onBackground(panel, msg);
+      }),
+      // Reload when the file changes on disk.
+      ...watchFile(document.uri, async () => {
+        const id = ++reads;
+        const next = await readSvg(document.uri);
+        if (disposed || id !== reads) return;
+        content = next;
+        version++;
+        if (panel.visible || this.retain) {
+          send();
+          stale = true;
+        } else setHtml();
       })
     );
 
-    // Reload when the file changes on disk.
-    disposables.push(
-      ...watchFile(
-        document.uri,
-        () => {
-          file.invalidate();
-          send();
-        },
-        () => {
-          file.invalidate();
-          webview.postMessage({ type: 'error', message: 'File was deleted.' });
-        }
-      )
-    );
-
     this.previews.set(panel, document.uri);
+    if (!this.retain) this.rebuild.set(panel, setHtml);
     disposables.push(
-      { dispose: () => this.previews.delete(panel) },
-      panel.onDidChangeViewState(() => panel.visible && this.onPreviewShown())
+      {
+        dispose: () => {
+          disposed = true;
+          this.previews.delete(panel);
+        },
+      },
+      panel.onDidChangeViewState(() => {
+        if (panel.visible) this.onPreviewShown();
+        else if (stale && !this.retain) setHtml();
+      })
     );
     this.onPreviewShown();
     this.track(panel, disposables);
@@ -450,7 +507,11 @@ class SvgPreviewProvider {
     const pick = { bg: String(msg.bg), color: String(msg.color) };
     this.context.globalState.update(BG_KEY, pick);
     for (const p of this.panels) {
-      if (p !== panel) p.webview.postMessage({ type: 'background', ...pick });
+      if (p === panel) continue;
+      const rebuild = this.rebuild.get(p);
+      // A hidden webview that isn't kept gets no messages; it's rebuilt from its HTML when shown.
+      if (!p.visible && rebuild) rebuild();
+      else p.webview.postMessage({ type: 'background', ...pick });
     }
   }
 
@@ -462,6 +523,7 @@ class SvgPreviewProvider {
     this.panels.add(panel);
     panel.onDidDispose(() => {
       this.panels.delete(panel);
+      this.rebuild.delete(panel);
       disposables.forEach((d) => d.dispose());
     });
   }
@@ -478,9 +540,11 @@ class SvgPreviewProvider {
     const nr = baseName(right.uri);
     const title =
       nl === nr ? `${nr} (${left.label} ↔ ${right.label})` : `${nl} ↔ ${nr}`;
+    const retain = keepTabsLoaded();
     const panel = vscode.window.createWebviewPanel(COMPARE_TYPE, title, vscode.ViewColumn.Active, {
       enableScripts: true,
       localResourceRoots: [mediaRoot],
+      retainContextWhenHidden: retain,
     });
     panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'images', 'icon.png');
     const webview = panel.webview;
@@ -488,6 +552,7 @@ class SvgPreviewProvider {
     files.left.get();
     files.right.get();
     webview.html = this.getCompareHtml(webview, mediaRoot);
+    if (!retain) this.rebuild.set(panel, () => (webview.html = this.getCompareHtml(webview, mediaRoot)));
 
     /** @param {'left' | 'right'} name @param {Side} side */
     const send = async (name, side) => {
@@ -514,22 +579,39 @@ class SvgPreviewProvider {
           sendRight();
         } else this.onBackground(panel, msg);
       }),
-      ...watchFile(left.uri, reloadLeft, reloadLeft),
-      ...watchFile(right.uri, reloadRight, reloadRight),
+      ...watchFile(left.uri, reloadLeft),
+      ...watchFile(right.uri, reloadRight),
     ];
     this.track(panel, disposables);
   }
 
   /**
+   * The preview page. With `content`, the SVG is already in it as the <img> data
+   * URL (checked base64) and its size as data-* numbers, so it shows without
+   * waiting for a message. Errors are never put in the HTML: they are sent as a
+   * message and set with textContent.
    * @param {vscode.Webview} webview
    * @param {vscode.Uri} mediaRoot
+   * @param {Awaited<ReturnType<typeof readSvg>>} [content]
+   * @param {number} [version] number of the read in `content`, reported back by the webview
    */
-  getHtml(webview, mediaRoot) {
+  getHtml(webview, mediaRoot, content, version = 0) {
     const nonce = crypto.randomBytes(16).toString('base64');
     const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'preview.js'));
     const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'preview.css'));
 
     const { bg, color } = this.getBackground();
+    /** @param {unknown} n */
+    const num = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e6;
+    let src = '';
+    let sizeAttrs = '';
+    if (content && 'data' in content && B64.test(content.data) && num(content.w) && num(content.h)) {
+      src = ` src="data:image/svg+xml;base64,${content.data}"`;
+      sizeAttrs = ` data-v="${Number(version)}" data-w="${content.w}" data-h="${content.h}"`;
+      if (content.vb && content.vb.length === 4 && content.vb.every(num)) sizeAttrs += ` data-vb="${content.vb.join(' ')}"`;
+    }
+    /** @param {string} name */
+    const pressed = (name) => `aria-pressed="${bg === name}"`;
 
     // img-src only allows data: (the SVG we create) and blob:. Nothing else
     // can be fetched, and only our nonce'd script runs.
@@ -549,19 +631,19 @@ class SvgPreviewProvider {
 <link rel="stylesheet" href="${styleUri}">
 <title>SVG Preview</title>
 </head>
-<body data-bg="${bg}" data-color="${color}">
+<body class="pending" data-bg="${bg}" data-color="${color}"${sizeAttrs}>
 <div class="toolbar" role="toolbar" aria-label="Preview controls">
   <div class="group" role="group" aria-label="Background">
-    <button class="swatch sw-checker" data-set="checker" title="Checkerboard"></button>
-    <button class="swatch sw-white" data-set="white" title="White"></button>
-    <button class="swatch sw-light" data-set="light" title="Light gray"></button>
-    <button class="swatch sw-dark" data-set="dark" title="Dark gray"></button>
-    <button class="swatch sw-black" data-set="black" title="Black"></button>
-    <label class="swatch sw-custom" title="Custom color"><input type="color" id="color" aria-label="Custom color"></label>
+    <button class="swatch sw-checker" data-set="checker" title="Checkerboard" ${pressed('checker')}></button>
+    <button class="swatch sw-white" data-set="white" title="White" ${pressed('white')}></button>
+    <button class="swatch sw-light" data-set="light" title="Light gray" ${pressed('light')}></button>
+    <button class="swatch sw-dark" data-set="dark" title="Dark gray" ${pressed('dark')}></button>
+    <button class="swatch sw-black" data-set="black" title="Black" ${pressed('black')}></button>
+    <label class="swatch sw-custom" title="Custom color" ${pressed('custom')}><input type="color" id="color" aria-label="Custom color" value="${color}"></label>
   </div>
   <span class="sep"></span>
   <div class="zoom-wrap">
-    <button id="zoomLabel" class="zoom-label" title="Choose zoom. Ctrl+wheel or +/- to zoom" aria-haspopup="menu" aria-expanded="false">100%</button>
+    <button id="zoomLabel" class="zoom-label" title="Choose zoom. Ctrl+wheel or +/- to zoom" aria-haspopup="menu" aria-expanded="false"></button>
     <div id="zoomMenu" class="zoom-menu" role="menu" hidden>
       <button role="menuitem" data-zoom="0.25">25%</button>
       <button role="menuitem" data-zoom="0.5">50%</button>
@@ -580,7 +662,7 @@ class SvgPreviewProvider {
   </button>
 </div>
 <div class="stage" id="stage">
-  <div class="canvas" id="canvas" hidden><img id="img" alt="SVG preview" draggable="false"></div>
+  <div class="canvas" id="canvas" hidden><img id="img" alt="SVG preview" draggable="false"${src}></div>
   <p id="msg" hidden></p>
 </div>
 <div class="crosshair" id="crosshair" hidden>
@@ -604,6 +686,8 @@ class SvgPreviewProvider {
     const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'preview.css'));
     const compareStyleUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'compare.css'));
     const { bg, color } = this.getBackground();
+    /** @param {string} name */
+    const pressed = (name) => `aria-pressed="${bg === name}"`;
     const csp = [
       "default-src 'none'",
       'img-src data: blob:',
@@ -621,15 +705,15 @@ class SvgPreviewProvider {
 <link rel="stylesheet" href="${compareStyleUri}">
 <title>SVG Compare</title>
 </head>
-<body data-bg="${bg}" data-color="${color}" data-mode="side">
+<body class="pending" data-bg="${bg}" data-color="${color}" data-mode="side">
 <div class="toolbar" role="toolbar" aria-label="Compare controls">
   <div class="group" role="group" aria-label="Background">
-    <button class="swatch sw-checker" data-set="checker" title="Checkerboard"></button>
-    <button class="swatch sw-white" data-set="white" title="White"></button>
-    <button class="swatch sw-light" data-set="light" title="Light gray"></button>
-    <button class="swatch sw-dark" data-set="dark" title="Dark gray"></button>
-    <button class="swatch sw-black" data-set="black" title="Black"></button>
-    <label class="swatch sw-custom" title="Custom color"><input type="color" id="color" aria-label="Custom color"></label>
+    <button class="swatch sw-checker" data-set="checker" title="Checkerboard" ${pressed('checker')}></button>
+    <button class="swatch sw-white" data-set="white" title="White" ${pressed('white')}></button>
+    <button class="swatch sw-light" data-set="light" title="Light gray" ${pressed('light')}></button>
+    <button class="swatch sw-dark" data-set="dark" title="Dark gray" ${pressed('dark')}></button>
+    <button class="swatch sw-black" data-set="black" title="Black" ${pressed('black')}></button>
+    <label class="swatch sw-custom" title="Custom color" ${pressed('custom')}><input type="color" id="color" aria-label="Custom color" value="${color}"></label>
   </div>
   <div class="seg" role="group" aria-label="Compare mode">
     <button data-mode="side" title="Side by side (S)">Side by side</button>

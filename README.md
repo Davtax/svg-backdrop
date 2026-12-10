@@ -131,6 +131,7 @@ Click the preview first so it has focus.
 | `svgBackdrop.defaultBackground`  | `checker` | Background used until you pick one in the toolbar: `checker`, `white`, `light`, `dark`, `black` or `custom`. |
 | `svgBackdrop.customColor`        | `#808080` | Color of the `custom` background, as `#rrggbb`.                                                   |
 | `svgBackdrop.openDiffsVisually`  | `false`   | Open diffs of SVG files (Source Control, Timeline, Compare with Selected) in the compare view instead of the diff editor. The diff tab shows briefly, then is replaced. |
+| `svgBackdrop.keepTabsLoaded`     | `true`    | Keep previews in background tabs loaded, so switching between SVG tabs is instant, with no blank frame. Each open preview then keeps its webview in memory; turn it off if you keep many SVG tabs open. Applies after reloading the window. |
 
 ## Security
 

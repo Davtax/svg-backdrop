@@ -331,6 +331,10 @@
   /** @param {unknown} n */
   const validSize = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n < 1e6;
 
+  // The page is rebuilt each time its tab is shown: it stays invisible until both
+  // versions are ready, so it appears in one frame (see body.pending in preview.css).
+  const revealTimer = setTimeout(() => body.classList.replace('pending', 'loading'), 400);
+
   /** @param {SideView} s */
   function render(s) {
     const missing = !!s.error;
@@ -340,6 +344,11 @@
     s.msg.textContent = s.error; // textContent, never innerHTML
     s.label.textContent = missing ? `${s.name} (${s.error})` : s.name;
     layout();
+    const done = (/** @type {SideView} */ v) => !!(v.size || v.error);
+    if (done(sides.left) && done(sides.right)) {
+      clearTimeout(revealTimer);
+      body.classList.remove('pending', 'loading');
+    }
   }
 
   window.addEventListener('message', (event) => {

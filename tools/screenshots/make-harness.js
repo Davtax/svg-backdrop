@@ -17,9 +17,12 @@ const Uri = {
 };
 const vscodeMock = {
   Uri,
-  window: { registerCustomEditorProvider: (_t, p) => { provider = p; return { dispose() {} }; } },
+  window: {
+    registerCustomEditorProvider: (_t, p) => { provider = p; return { dispose() {} }; },
+    tabGroups: { all: [], onDidChangeTabs: () => ({ dispose() {} }) }, // for redirectDiffs()
+  },
   commands: { registerCommand: () => ({ dispose() {} }) },
-  workspace: { getConfiguration: () => ({ get: (_k, d) => d }) },
+  workspace: { getConfiguration: () => ({ get: (_k, d) => d }), onDidChangeConfiguration: () => ({ dispose() {} }) },
   Disposable: class { dispose() {} },
 };
 const origLoad = Module._load;
@@ -69,7 +72,10 @@ html, body { width: 880px !important; height: 560px !important; }
 function page(s) {
   stored = { bg: s.bg, color: s.color || '#808080' };
   const media = Uri.file(path.join(extDir, 'media'));
-  let html = s.compare ? provider.getCompareHtml(webview, media) : provider.getHtml(webview, media);
+  // The preview gets the SVG in its HTML, as in VS Code; the compare view gets both versions as messages.
+  let html = s.compare
+    ? provider.getCompareHtml(webview, media)
+    : provider.getHtml(webview, media, { data: b64, w: 256, h: 256 }, 1);
   const tab = s.compare ? 'icon.svg (HEAD ↔ Working Tree)' : 'icon.svg';
   html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''); // harness only: allow the stub script
   html = html.replace('</head>', `<style>${theme}</style></head>`);
@@ -79,7 +85,7 @@ function page(s) {
       if (m.type === 'ready') setTimeout(() => {
         ${s.compare ? `window.postMessage({ type: 'side', side: 'left', label: 'HEAD', data: ${JSON.stringify(oldB64)}, w: 256, h: 256 }, '*');
         window.postMessage({ type: 'side', side: 'right', label: 'Working Tree', data: ${JSON.stringify(b64)}, w: 256, h: 256 }, '*');`
-        : `window.postMessage({ type: 'update', data: ${JSON.stringify(b64)}, w: 256, h: 256 }, '*');`}
+        : `if (!m.v) window.postMessage({ type: 'update', data: ${JSON.stringify(b64)}, w: 256, h: 256 }, '*');`}
         setTimeout(() => {
           ${s.mouse ? `const aim = () => requestAnimationFrame(() => { const r = document.getElementById('img').getBoundingClientRect(), k = r.width / 256;
             document.getElementById('stage').dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + ${s.mouse[0]} * k, clientY: r.top + ${s.mouse[1]} * k })); });

@@ -34,13 +34,26 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
 ## Architecture
 
 - `extension.js` registers a `CustomReadonlyEditorProvider` (`svgBackdrop.preview`). It reads the
-  file with `workspace.fs`, sends it to the webview as base64 (`{type:'update'}`) once the webview
-  posts `{type:'ready'}`, and sends it again whenever a `FileSystemWatcher` sees the file change.
-- Reading goes through `cachedRead()`: it starts in `resolveCustomEditor` (before the webview is
-  ready) and the result is reused until the watcher reports a change (debounced 50 ms), so a tab switch,
-  which rebuilds the webview, doesn't read the file again. In the webview, a new SVG is decoded
-  off-screen (`Image.decode()`) and only then put in the visible `<img>`; an update counter drops
-  results that arrive after a newer one. `.canvas` starts `hidden`, so the empty `<img>` is never seen.
+  file with `workspace.fs` and puts it **in the HTML**: the `<img src="data:…;base64,…">` plus
+  `data-v`/`data-w`/`data-h`/`data-vb` on `<body>` (`getHtml(webview, root, content, version)`), so a
+  webview built from that HTML shows the image in its first frame, without a round trip. When a
+  `FileSystemWatcher` sees a change (change, create and delete are debounced together, 50 ms, so an
+  atomic save never shows "not found"), the file is read again and sent as `{type:'update', v}`; if
+  the webview is hidden and not kept, its HTML is replaced instead. The webview posts
+  `{type:'ready', v}` with the version in its HTML and gets an update only if that is older (or the
+  read failed: errors are never in the HTML, they come as `{type:'error'}`).
+- **Tab switching.** VS Code's own image preview (1.149) is a workbench editor, not a webview: it
+  never rebuilds anything. A webview that isn't kept is destroyed on hide and rebuilt on show, with a
+  blank editor in between, which blinks. So previews and compare panels use
+  `retainContextWhenHidden` per setting `svgBackdrop.keepTabsLoaded` (default on, read at activation;
+  changing it prompts a window reload). With it off, `this.rebuild` re-sets the HTML of hidden panels
+  when the background changes, since they get no messages.
+- The page starts with `body.pending` (`visibility: hidden`) and is revealed in one go once the
+  image is decoded (`img.decode()`) and laid out, or an error is shown; after 400 ms it shows the
+  toolbar and "Loading…" (`body.loading`, no stage background). So no frame shows the background
+  without its image. A newer SVG is decoded off-screen and only then put in the visible `<img>`; an
+  update counter drops results that arrive after a newer one. The compare view reveals once both
+  sides are rendered. Its sides are still read with `cachedRead()` and sent after `ready`.
 - The extension also reads the SVG's intrinsic size in CSS px (`svgSize()`, from `width`/`height`
   in px, unitless or an absolute unit (pt, pc, in, cm, mm, Q; converted at 96 px/in), otherwise from
   `viewBox`, otherwise 300×150) and sends it as `w`/`h`, plus the viewBox as `vb` if valid. Zoom works
@@ -50,7 +63,7 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
 - `media/preview.js` runs inside the webview. It shows the SVG and runs the toolbar: background
   swatches, a zoom percentage, fit, actual size and a crosshair that follows the mouse. Zoom also works
   with Ctrl+wheel, centred on the cursor. Shortcuts: `+`/`-` step zoom, `0` fit, `1` actual size,
-  `c` crosshair. Dragging pans. Zoom and crosshair are kept per tab in `vscode.setState`.
+  `c` crosshair. Dragging pans. Zoom, crosshair and scroll position are kept per tab in `vscode.setState`.
 - The background is shared by all previews: the webview posts `{type:'background', bg, color}`, the
   extension checks it, stores it in `globalState` (`svgBackdrop.background`) and forwards it to the
   other open previews. New previews get the stored pick, otherwise the settings
