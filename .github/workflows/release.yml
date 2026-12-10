@@ -14,6 +14,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags, for the "Full Changelog" link
 
       - uses: actions/setup-node@v4
         with:
@@ -36,12 +38,33 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        # On a re-run the release already exists: replace its .vsix instead of failing.
+        # Notes: this version's section of CHANGELOG.md, then a "Full Changelog" link.
+        # Wrapped lines are joined to their bullet: GitHub shows each newline as a line break.
+        # On a re-run the release already exists: replace its .vsix and notes instead of failing.
         run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            !found { next }
+            /^ +[^ -]/ && buf != "" { sub(/^ +/, ""); buf = buf " " $0; next }
+            { if (started) print buf; buf = $0; started = 1 }
+            END { if (started) print buf }
+          ' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no entry for [$version]"
+            exit 1
+          fi
+          prev="$(git tag --sort=-v:refname | grep -vx "$GITHUB_REF_NAME" | head -n 1)"
+          if [ -n "$prev" ]; then
+            printf '\n**Full Changelog**: %s/%s/compare/%s...%s\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$prev" "$GITHUB_REF_NAME" >> notes.md
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" svg-backdrop-*.vsix --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
           else
-            gh release create "$GITHUB_REF_NAME" svg-backdrop-*.vsix --title "$GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" svg-backdrop-*.vsix --title "$GITHUB_REF_NAME" --notes-file notes.md
           fi
 
       - name: Publish to VS Code Marketplace
