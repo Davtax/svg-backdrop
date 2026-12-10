@@ -4,5 +4,9 @@
   { "name": "checker", "bg": "checker" },
   { "name": "dark", "bg": "dark" },
   { "name": "custom", "bg": "custom", "color": "#1b998b" },
-  { "name": "black-zoom-menu", "bg": "black", "saved": { "fit": false, "zoom": 1 }, "menu": true }
+  { "name": "black-zoom-menu", "bg": "black", "saved": { "fit": false, "zoom": 1 }, "menu": true },
+  { "name": "compare-side", "bg": "checker", "compare": true, "saved": { "mode": "side" } },
+  { "name": "compare-swipe", "bg": "checker", "compare": true, "saved": { "mode": "swipe", "mix": 0.45 } },
+  { "name": "compare-onion", "bg": "dark", "compare": true, "saved": { "mode": "onion", "mix": 0.5 } },
+  { "name": "compare-diff", "bg": "checker", "compare": true, "saved": { "mode": "diff" } }
 ]

@@ -1,8 +1,8 @@
 {
   "name": "svg-backdrop",
   "displayName": "SVG Backdrop – Preview SVGs on Any Background",
-  "description": "Preview SVG files with a switchable background (checker, light, dark or custom), zoom and a crosshair, without opening the source.",
-  "version": "0.0.1",
+  "description": "Preview SVG files with a switchable background (checker, light, dark or custom), zoom and a crosshair, without opening the source. Compare versions visually, including Git diffs.",
+  "version": "0.1.0",
   "publisher": "davtax",
   "license": "MIT",
   "icon": "images/icon.png",
@@ -10,11 +10,11 @@
   "repository": { "type": "git", "url": "https://github.com/davtax/svg-backdrop.git" },
   "bugs": { "url": "https://github.com/davtax/svg-backdrop/issues" },
   "homepage": "https://github.com/davtax/svg-backdrop#readme",
-  "keywords": ["svg", "preview", "viewer", "image", "vector", "icon", "background", "checkerboard", "zoom"],
+  "keywords": ["svg", "preview", "viewer", "image", "vector", "icon", "background", "checkerboard", "zoom", "diff", "compare", "git"],
   "engines": { "vscode": "^1.75.0" },
   "categories": ["Visualization", "Other"],
   "main": "./extension.js",
-  "activationEvents": [],
+  "activationEvents": ["onStartupFinished"],
   "capabilities": {
     "untrustedWorkspaces": { "supported": true },
     "virtualWorkspaces": true
@@ -28,6 +28,34 @@
         "priority": "option"
       }
     ],
+    "commands": [
+      { "command": "svgBackdrop.compareDiff", "title": "Compare Diff Visually", "category": "SVG Backdrop", "icon": "$(file-media)" },
+      { "command": "svgBackdrop.compareWithHead", "title": "Compare Visually with HEAD", "category": "SVG Backdrop", "icon": "images/icon.svg" },
+      { "command": "svgBackdrop.compareWithRevision", "title": "Compare Visually with Git Revision…", "category": "SVG Backdrop" },
+      { "command": "svgBackdrop.compareSelected", "title": "Compare Selected SVGs Visually", "category": "SVG Backdrop" },
+      { "command": "svgBackdrop.compareWithFile", "title": "Compare Visually with SVG File…", "category": "SVG Backdrop" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "svgBackdrop.compareDiff", "when": "(isInDiffEditor || sideBySideEditorActive || activeEditor == workbench.editors.binaryResourceDiffEditor) && resourceExtname =~ /^\\.svg$/i", "group": "navigation" },
+        { "command": "svgBackdrop.compareWithHead", "when": "activeCustomEditorId == svgBackdrop.preview && gitOpenRepositoryCount != 0", "group": "navigation" },
+        { "command": "svgBackdrop.compareWithRevision", "when": "activeCustomEditorId == svgBackdrop.preview && gitOpenRepositoryCount != 0", "group": "1_svgBackdrop@1" },
+        { "command": "svgBackdrop.compareWithFile", "when": "activeCustomEditorId == svgBackdrop.preview", "group": "1_svgBackdrop@2" }
+      ],
+      "explorer/context": [
+        { "command": "svgBackdrop.compareSelected", "when": "listDoubleSelection && resourceExtname =~ /^\\.svg$/i", "group": "3_compare@9" },
+        { "command": "svgBackdrop.compareWithHead", "when": "!listMultiSelection && resourceExtname =~ /^\\.svg$/i && gitOpenRepositoryCount != 0", "group": "3_compare@9" }
+      ],
+      "scm/resourceState/context": [
+        { "command": "svgBackdrop.compareWithHead", "when": "scmProvider == git && resourceExtname =~ /^\\.svg$/i", "group": "navigation" }
+      ],
+      "commandPalette": [
+        { "command": "svgBackdrop.compareDiff", "when": "(isInDiffEditor || sideBySideEditorActive || activeEditor == workbench.editors.binaryResourceDiffEditor)" },
+        { "command": "svgBackdrop.compareWithHead", "when": "gitOpenRepositoryCount != 0" },
+        { "command": "svgBackdrop.compareWithRevision", "when": "gitOpenRepositoryCount != 0" },
+        { "command": "svgBackdrop.compareSelected", "when": "false" }
+      ]
+    },
     "configuration": {
       "title": "SVG Backdrop",
       "properties": {
@@ -42,6 +70,11 @@
           "default": "#808080",
           "pattern": "^#[0-9a-fA-F]{6}$",
           "description": "Color used by the 'custom' background (#rrggbb)."
+        },
+        "svgBackdrop.openDiffsVisually": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show diffs of SVG files (clicked in Source Control or Timeline, or from Compare with Selected) in the visual compare view instead of VS Code's diff editor. The diff tab opens briefly and is then replaced."
         }
       }
     }

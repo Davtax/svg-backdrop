@@ -4,6 +4,7 @@ test/**
 tools/**
 images/**
 !images/icon.png
+!images/icon.svg
 CLAUDE.md
 PUBLISHING.md
 .gitignore

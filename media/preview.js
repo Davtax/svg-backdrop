@@ -39,7 +39,11 @@
     cross: saved.cross === true,
   };
 
-  /** Intrinsic size of the SVG in user units. */
+  /**
+   * Intrinsic size of the SVG in CSS px, and its viewBox [x, y, w, h] if it
+   * has one (for crosshair coordinates in user units).
+   * @type {{w:number, h:number, vb?:number[]}}
+   */
   let size = { w: 300, h: 150 };
   let loaded = false;
 
@@ -62,7 +66,7 @@
     const z = currentZoom();
     img.style.width = size.w * z + 'px';
     img.style.height = size.h * z + 'px';
-    zoomLabel.textContent = Math.round(z * 100) + '%';
+    zoomLabel.textContent = loaded ? Math.round(z * 100) + '%' : '–';
     fitBtn.setAttribute('aria-pressed', String(state.fit));
     actualBtn.setAttribute('aria-pressed', String(!state.fit && state.zoom === 1));
   }
@@ -157,8 +161,16 @@
     if (!state.cross || !lastMouse || !loaded) return;
     const r = img.getBoundingClientRect();
     const z = currentZoom();
-    const ux = (lastMouse.x - r.left) / z;
-    const uy = (lastMouse.y - r.top) / z;
+    let ux = (lastMouse.x - r.left) / z;
+    let uy = (lastMouse.y - r.top) / z;
+    const vb = size.vb;
+    if (vb) {
+      // px → user units, as placed by the default preserveAspectRatio
+      // (xMidYMid meet): uniform scale, centred.
+      const s = Math.min(size.w / vb[2], size.h / vb[3]);
+      ux = vb[0] + (ux - (size.w - vb[2] * s) / 2) / s;
+      uy = vb[1] + (uy - (size.h - vb[3] * s) / 2) / s;
+    }
     /** @param {number} n */
     const fmt = (n) => (Math.round(n * 10) / 10).toString();
     chLabel.textContent = `${fmt(ux)}, ${fmt(uy)}`;
@@ -319,38 +331,77 @@
 
   /** @param {unknown} n */
   const validSize = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0 && n < 1e6;
+  /** @param {unknown} v @returns {v is number[]} */
+  const validViewBox = (v) => Array.isArray(v) && v.length === 4
+    && v.slice(0, 2).every((n) => typeof n === 'number' && Math.abs(n) < 1e6)
+    && validSize(v[2]) && validSize(v[3]);
+
+  /** @param {string} text */
+  function showError(text) {
+    loaded = false;
+    canvas.hidden = true;
+    msg.hidden = false;
+    msg.textContent = text; // textContent, never innerHTML
+    layout();
+  }
+
+  /** Counts updates, so a slow decode can't replace a newer image. */
+  let shown = 0;
+
+  /**
+   * Decodes the SVG off-screen and only then shows it: no broken-image icon
+   * while loading, and no blank frame when the file is reloaded.
+   * @param {string} data base64, already checked
+   * @param {{w:number,h:number,vb?:number[]}} next intrinsic size and viewBox
+   */
+  async function show(data, next) {
+    const id = ++shown;
+    // An SVG shown through <img> is rendered as a static image: its scripts
+    // don't run, it can't handle events, and it can't load external
+    // resources. The markup never becomes part of this page.
+    const url = 'data:image/svg+xml;base64,' + data;
+    const probe = new Image();
+    probe.src = url;
+    let ok = true;
+    try {
+      await probe.decode();
+    } catch {
+      ok = false;
+    }
+    if (id !== shown) return;
+    if (!ok) {
+      showError('This SVG could not be rendered.');
+      return;
+    }
+    size = next;
+    img.src = url; // already decoded: shows at once
+    msg.hidden = true;
+    canvas.hidden = false;
+    loaded = true;
+    layout();
+    placeCross();
+  }
 
   window.addEventListener('message', (event) => {
     const m = event.data;
     if (!m || typeof m !== 'object') return;
     if (m.type === 'update' && typeof m.data === 'string' && B64.test(m.data)) {
-      if (validSize(m.w) && validSize(m.h)) size = { w: m.w, h: m.h };
-      // An SVG shown through <img> is rendered as a static image: its scripts
-      // don't run, it can't handle events, and it can't load external
-      // resources. The markup never becomes part of this page.
-      msg.hidden = true;
-      canvas.hidden = false;
-      loaded = true;
-      img.src = 'data:image/svg+xml;base64,' + m.data;
-      layout();
+      const next = validSize(m.w) && validSize(m.h) ? { w: m.w, h: m.h } : { w: 300, h: 150 };
+      const vb = validViewBox(m.vb) ? m.vb.slice() : undefined;
+      show(m.data, { ...next, vb });
     } else if (m.type === 'background' && BACKGROUNDS.includes(m.bg) && HEX.test(m.color)) {
       // Picked in another preview.
       state.bg = m.bg;
       state.color = m.color;
       applyBackground();
     } else if (m.type === 'error') {
-      loaded = false;
-      canvas.hidden = true;
-      msg.hidden = false;
-      msg.textContent = String(m.message); // textContent, never innerHTML
+      shown++; // an image still decoding must not replace this message
+      showError(String(m.message));
     }
   });
 
   img.addEventListener('error', () => {
-    loaded = false;
-    canvas.hidden = true;
-    msg.hidden = false;
-    msg.textContent = 'This SVG could not be rendered.';
+    if (img.getAttribute('src')) showError('This SVG could not be rendered.');
   });
 
   applyBackground();

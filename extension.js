@@ -9,15 +9,335 @@ const MAX_BYTES = 20 * 1024 * 1024;
 const BACKGROUNDS = ['checker', 'white', 'light', 'dark', 'black', 'custom'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const BG_KEY = 'svgBackdrop.background';
+const COMPARE_TYPE = 'svgBackdrop.compare';
+
+/** @typedef {{ uri: vscode.Uri, label: string }} Side */
 
 /** @param {vscode.ExtensionContext} context */
 function activate(context) {
+  const provider = new SvgPreviewProvider(context);
+  /**
+   * @param {string} id
+   * @param {(...args: any[]) => any} fn
+   */
+  const command = (id, fn) => vscode.commands.registerCommand(id, fn);
   context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(VIEW_TYPE, new SvgPreviewProvider(context), {
+    vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
       webviewOptions: { retainContextWhenHidden: false },
       supportsMultipleEditorsPerDocument: true,
-    })
+    }),
+    command('svgBackdrop.compareDiff', (arg) => compareDiff(provider, arg)),
+    command('svgBackdrop.compareWithHead', (arg) => compareWithGit(provider, arg, false)),
+    command('svgBackdrop.compareWithRevision', (arg) => compareWithGit(provider, arg, true)),
+    command('svgBackdrop.compareSelected', (arg, all) => compareFiles(provider, arg, all)),
+    command('svgBackdrop.compareWithFile', (arg) => compareFiles(provider, arg)),
+    ...redirectDiffs(provider)
   );
+}
+
+// ---- compare commands ------------------------------------------------------
+
+/** @param {vscode.Uri} uri */
+const isSvg = (uri) => /\.svg$/i.test(uri.path);
+/** @param {vscode.Uri} uri */
+const baseName = (uri) => uri.path.split('/').pop() || '';
+
+/** The file a command was run on: its argument, else the active tab. @param {any} arg */
+function targetUri(arg) {
+  if (arg instanceof vscode.Uri) return arg;
+  if (arg && arg.resourceUri instanceof vscode.Uri) return arg.resourceUri; // Source Control row
+  const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  if (input instanceof vscode.TabInputCustom || input instanceof vscode.TabInputText) return input.uri;
+  if (input instanceof vscode.TabInputTextDiff) return input.modified;
+  return undefined;
+}
+
+/**
+ * Short name for a version: the Git ref of a git: URI, otherwise `fallback`.
+ * @param {vscode.Uri} uri
+ * @param {string} fallback
+ */
+function versionLabel(uri, fallback) {
+  if (uri.scheme !== 'git') return fallback;
+  let ref = '';
+  try {
+    const q = JSON.parse(uri.query);
+    if (q && typeof q.ref === 'string') ref = q.ref;
+  } catch {
+    return 'Git';
+  }
+  if (ref === '' || ref === '~') return 'Index';
+  if (/^[0-9a-f]{40}$/i.test(ref)) return ref.slice(0, 7);
+  return ref;
+}
+
+/**
+ * The diff in the active tab (Git changes, Timeline, Compare Selected…), shown visually.
+ * @param {SvgPreviewProvider} provider
+ * @param {any} arg
+ */
+function compareDiff(provider, arg) {
+  const group = vscode.window.tabGroups.activeTabGroup;
+  const pair = diffPair(provider, group, arg);
+  if (!pair) {
+    vscode.window.showInformationMessage('Open a diff of an SVG file first, for example from Source Control.');
+    return;
+  }
+  showVisually(provider, pair);
+}
+
+/**
+ * Opens the compare view for the two sides of a diff.
+ * @param {SvgPreviewProvider} provider
+ * @param {{ original: vscode.Uri, modified: vscode.Uri }} pair
+ */
+function showVisually(provider, { original, modified }) {
+  const git = original.scheme === 'git' || modified.scheme === 'git';
+  /** @param {vscode.Uri} u */
+  const plain = (u) => (git ? 'Working Tree' : vscode.workspace.asRelativePath(u));
+  provider.openCompare(
+    { uri: original, label: versionLabel(original, plain(original)) },
+    { uri: modified, label: versionLabel(modified, plain(modified)) }
+  );
+}
+
+/**
+ * The two sides of the diff in a group's active tab.
+ * A diff of text editors is a `TabInputTextDiff`. When SVGs open in our preview
+ * (via `workbench.editorAssociations`), VS Code shows the diff as two previews side
+ * by side and the API only reports an unknown tab input; the two sides are then the
+ * two visible previews in that group. Which one is the modified (right) side: the
+ * URI the editor title passes as `arg`, else the non-git: one of a Git diff, else
+ * the tab label "original ↔ modified", else the one opened second.
+ * @param {SvgPreviewProvider} provider
+ * @param {vscode.TabGroup} group
+ * @param {any} [arg]
+ * @returns {{ original: vscode.Uri, modified: vscode.Uri } | undefined}
+ */
+function diffPair(provider, group, arg) {
+  const tab = group.activeTab;
+  const input = tab?.input;
+  if (input instanceof vscode.TabInputTextDiff) return { original: input.original, modified: input.modified };
+  if (!tab || input !== undefined) return undefined; // a normal (non-diff) tab
+  const uris = provider.visiblePreviews(group.viewColumn);
+  if (uris.length !== 2) return undefined;
+  let modIndex = 1;
+  const given = arg instanceof vscode.Uri ? arg.toString() : '';
+  const gitIndex = uris.findIndex((u) => u.scheme === 'git');
+  if (given && uris[0].toString() === given && uris[1].toString() !== given) modIndex = 0;
+  else if (!given && gitIndex !== -1 && uris[1 - gitIndex].scheme !== 'git') modIndex = 1 - gitIndex;
+  else if (!given) {
+    const parts = tab.label.split(' ↔ ');
+    if (parts.length === 2 && parts[1] === baseName(uris[0]) && parts[0] !== baseName(uris[0])) modIndex = 0;
+  }
+  return { original: uris[1 - modIndex], modified: uris[modIndex] };
+}
+
+/**
+ * With `svgBackdrop.openDiffsVisually` on, a diff of an SVG (clicked in Source
+ * Control, Timeline, "Compare with Selected"…) is replaced by the compare view.
+ * VS Code has no API for an extension to provide a diff editor, so the diff tab is
+ * opened as usual, then closed. Text diffs are recognised at once; a diff shown as
+ * two of our previews only once both previews are visible, so the check also runs
+ * when a preview appears.
+ * @param {SvgPreviewProvider} provider
+ * @returns {vscode.Disposable[]}
+ */
+function redirectDiffs(provider) {
+  /** Tabs already being replaced, so a burst of events handles each once. */
+  const replacing = new WeakSet();
+  /** @type {NodeJS.Timeout | undefined} */
+  let timer;
+  const enabled = () => vscode.workspace.getConfiguration('svgBackdrop').get('openDiffsVisually', false);
+  const check = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!enabled()) return;
+      for (const group of vscode.window.tabGroups.all) {
+        const tab = group.activeTab;
+        if (!tab || replacing.has(tab)) continue;
+        const pair = diffPair(provider, group);
+        if (!pair || !isSvg(pair.original) || !isSvg(pair.modified)) continue;
+        replacing.add(tab);
+        showVisually(provider, pair);
+        vscode.window.tabGroups.close(tab).then(undefined, () => undefined);
+      }
+    }, 50);
+  };
+  provider.onPreviewShown = check;
+  return [
+    vscode.window.tabGroups.onDidChangeTabs(check),
+    { dispose: () => clearTimeout(timer) },
+  ];
+}
+
+/** The built-in Git extension's API, or undefined if Git is disabled. */
+async function gitApi() {
+  const ext = vscode.extensions.getExtension('vscode.git');
+  if (!ext) return undefined;
+  try {
+    const exports = ext.isActive ? ext.exports : await ext.activate();
+    return exports && exports.enabled ? exports.getAPI(1) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Compare the working file with HEAD, or with a revision picked from its history.
+ * @param {SvgPreviewProvider} provider
+ * @param {any} arg
+ * @param {boolean} pick
+ */
+async function compareWithGit(provider, arg, pick) {
+  const uri = targetUri(arg);
+  if (!uri || !isSvg(uri)) {
+    vscode.window.showInformationMessage('Select or open an SVG file first.');
+    return;
+  }
+  const git = await gitApi();
+  const repo = git && git.getRepository(uri);
+  if (!repo) {
+    vscode.window.showInformationMessage(`${baseName(uri)} is not in an open Git repository.`);
+    return;
+  }
+  let ref = 'HEAD';
+  let label = 'HEAD';
+  if (pick) {
+    /** @type {any[]} */
+    let commits = [];
+    try {
+      commits = await repo.log({ maxEntries: 200, path: uri.fsPath });
+    } catch {
+      // No commits yet, or Git failed: the list stays empty.
+    }
+    if (!commits.length) {
+      vscode.window.showInformationMessage(`No Git history for ${baseName(uri)}.`);
+      return;
+    }
+    const choice = await vscode.window.showQuickPick(
+      commits.map((c) => ({
+        label: `$(git-commit) ${String(c.hash).slice(0, 7)}`,
+        description: String(c.message || '').split('\n')[0],
+        detail: [c.authorName, c.authorDate ? new Date(c.authorDate).toLocaleString() : '']
+          .filter(Boolean)
+          .join(', '),
+        hash: String(c.hash),
+      })),
+      { title: `Compare ${baseName(uri)} with…`, placeHolder: 'Pick a commit', matchOnDescription: true }
+    );
+    if (!choice) return;
+    ref = choice.hash;
+    label = choice.hash.slice(0, 7);
+  }
+  provider.openCompare({ uri: git.toGitUri(uri, ref), label }, { uri, label: 'Working Tree' });
+}
+
+/**
+ * Compare two SVG files: the two selected in the Explorer, or one and a file picked in a dialog.
+ * @param {SvgPreviewProvider} provider
+ * @param {any} arg
+ * @param {any} [all]
+ */
+async function compareFiles(provider, arg, all) {
+  /** @type {vscode.Uri[]} */
+  let uris = Array.isArray(all) ? all.filter((u) => u instanceof vscode.Uri) : [];
+  if (uris.length !== 2) {
+    const first = targetUri(arg);
+    if (!first) {
+      vscode.window.showInformationMessage('Select or open an SVG file first.');
+      return;
+    }
+    const picked = await vscode.window.showOpenDialog({
+      title: `Compare ${baseName(first)} with…`,
+      defaultUri: vscode.Uri.joinPath(first, '..'),
+      filters: { 'SVG images': ['svg'] },
+      canSelectMany: false,
+    });
+    if (!picked || !picked[0]) return;
+    uris = [first, picked[0]];
+  }
+  if (!uris.every(isSvg)) {
+    vscode.window.showInformationMessage('Both files must be SVG files.');
+    return;
+  }
+  /** @param {vscode.Uri} u */
+  const side = (u) => ({ uri: u, label: vscode.workspace.asRelativePath(u) });
+  provider.openCompare(side(uris[0]), side(uris[1]));
+}
+
+// ---- file access -------------------------------------------------------------
+
+/**
+ * Reads an SVG for the webview: base64 bytes and intrinsic size, or an error text.
+ * @param {vscode.Uri} uri
+ * @returns {Promise<{ data: string, w: number, h: number, vb?: number[] } | { error: string }>}
+ */
+async function readSvg(uri) {
+  const tooLarge = { error: 'File too large to preview.' };
+  try {
+    const stat = await vscode.workspace.fs.stat(uri);
+    if (stat.size > MAX_BYTES) return tooLarge;
+    const buf = Buffer.from(await vscode.workspace.fs.readFile(uri));
+    if (buf.length > MAX_BYTES) return tooLarge;
+    // Git returns an empty file for a path that doesn't exist in that version.
+    if (uri.scheme === 'git' && buf.length === 0) return { error: 'Not in this version.' };
+    const size = svgSize(buf.toString('utf8', 0, Math.min(buf.length, 64 * 1024)));
+    return { data: buf.toString('base64'), w: size.w, h: size.h, vb: size.vb };
+  } catch (err) {
+    if (uri.scheme === 'git') return { error: 'Not in this version.' };
+    if (err instanceof vscode.FileSystemError && err.code === 'FileNotFound') return { error: 'File not found.' };
+    return { error: 'Could not read file.' };
+  }
+}
+
+/**
+ * Reads a file once and keeps the result until `invalidate()`. With
+ * retainContextWhenHidden off, switching back to a tab rebuilds the webview;
+ * the file needn't be read again for that.
+ * @param {vscode.Uri} uri
+ */
+function cachedRead(uri) {
+  /** @type {ReturnType<typeof readSvg> | undefined} */
+  let pending;
+  return {
+    get: () => (pending ??= readSvg(uri)),
+    invalidate() {
+      pending = undefined;
+    },
+  };
+}
+
+/**
+ * Calls `onChange` when the file changes on disk. A save often fires several
+ * events in a row, so they are merged into one call. Read-only file systems
+ * (such as a Git revision) never change, so they aren't watched.
+ * @param {vscode.Uri} uri
+ * @param {() => void} onChange
+ * @param {() => void} onDelete
+ * @returns {vscode.Disposable[]}
+ */
+function watchFile(uri, onChange, onDelete) {
+  if (vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false) return [];
+  try {
+    /** @type {ReturnType<typeof setTimeout> | undefined} */
+    let timer;
+    const changed = () => {
+      clearTimeout(timer);
+      timer = setTimeout(onChange, 50);
+    };
+    const folder = vscode.Uri.joinPath(uri, '..');
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, baseName(uri)));
+    return [
+      watcher,
+      watcher.onDidChange(changed),
+      watcher.onDidCreate(changed),
+      watcher.onDidDelete(onDelete),
+      { dispose: () => clearTimeout(timer) },
+    ];
+  } catch {
+    return [];
+  }
 }
 
 /** @implements {vscode.CustomReadonlyEditorProvider} */
@@ -27,6 +347,18 @@ class SvgPreviewProvider {
     this.context = context;
     /** @type {Set<vscode.WebviewPanel>} */
     this.panels = new Set();
+    /** Preview panels (not compare panels) and the file each shows. @type {Map<vscode.WebviewPanel, vscode.Uri>} */
+    this.previews = new Map();
+    /** Called when a preview is created or becomes visible. */
+    this.onPreviewShown = () => {};
+  }
+
+  /**
+   * Files of the previews visible in an editor group, in the order they were opened.
+   * @param {vscode.ViewColumn | undefined} column
+   */
+  visiblePreviews(column) {
+    return [...this.previews].filter(([p]) => p.visible && p.viewColumn === column).map(([, uri]) => uri);
   }
 
   /**
@@ -61,22 +393,15 @@ class SvgPreviewProvider {
     // Scripts are needed only for our own toolbar. The SVG itself is never
     // loaded as a document: the webview gets its bytes and shows them as an <img>.
     webview.options = { enableScripts: true, localResourceRoots: [mediaRoot] };
+    // Start reading now, while the webview loads, rather than after it says it's ready.
+    const file = cachedRead(document.uri);
+    file.get();
     webview.html = this.getHtml(webview, mediaRoot);
 
     const send = async () => {
-      try {
-        const stat = await vscode.workspace.fs.stat(document.uri);
-        if (stat.size > MAX_BYTES) {
-          webview.postMessage({ type: 'error', message: 'File too large to preview.' });
-          return;
-        }
-        const bytes = await vscode.workspace.fs.readFile(document.uri);
-        const buf = Buffer.from(bytes);
-        const size = svgSize(buf.toString('utf8', 0, Math.min(buf.length, 64 * 1024)));
-        webview.postMessage({ type: 'update', data: buf.toString('base64'), w: size.w, h: size.h });
-      } catch (err) {
-        webview.postMessage({ type: 'error', message: 'Could not read file.' });
-      }
+      const r = await file.get();
+      if ('error' in r) webview.postMessage({ type: 'error', message: r.error });
+      else webview.postMessage({ type: 'update', ...r });
     };
 
     /** @type {vscode.Disposable[]} */
@@ -86,31 +411,113 @@ class SvgPreviewProvider {
       webview.onDidReceiveMessage((msg) => {
         if (!msg || typeof msg !== 'object') return;
         if (msg.type === 'ready') send();
-        else if (msg.type === 'background' && BACKGROUNDS.includes(msg.bg) && HEX.test(msg.color)) {
-          const pick = { bg: String(msg.bg), color: String(msg.color) };
-          this.context.globalState.update(BG_KEY, pick);
-          // Other open previews switch too.
-          for (const p of this.panels) {
-            if (p !== panel) p.webview.postMessage({ type: 'background', ...pick });
-          }
-        }
+        else this.onBackground(panel, msg);
       })
     );
 
     // Reload when the file changes on disk.
-    const folder = vscode.Uri.joinPath(document.uri, '..');
-    const name = document.uri.path.split('/').pop() || '';
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, name));
-    disposables.push(watcher, watcher.onDidChange(send), watcher.onDidCreate(send));
     disposables.push(
-      watcher.onDidDelete(() => webview.postMessage({ type: 'error', message: 'File was deleted.' }))
+      ...watchFile(
+        document.uri,
+        () => {
+          file.invalidate();
+          send();
+        },
+        () => {
+          file.invalidate();
+          webview.postMessage({ type: 'error', message: 'File was deleted.' });
+        }
+      )
     );
 
+    this.previews.set(panel, document.uri);
+    disposables.push(
+      { dispose: () => this.previews.delete(panel) },
+      panel.onDidChangeViewState(() => panel.visible && this.onPreviewShown())
+    );
+    this.onPreviewShown();
+    this.track(panel, disposables);
+  }
+
+  /**
+   * A background picked in one preview: checked, remembered, and passed on to
+   * the other open previews and compare views.
+   * @param {vscode.WebviewPanel} panel
+   * @param {any} msg
+   */
+  onBackground(panel, msg) {
+    if (msg.type !== 'background' || !BACKGROUNDS.includes(msg.bg) || !HEX.test(msg.color)) return;
+    const pick = { bg: String(msg.bg), color: String(msg.color) };
+    this.context.globalState.update(BG_KEY, pick);
+    for (const p of this.panels) {
+      if (p !== panel) p.webview.postMessage({ type: 'background', ...pick });
+    }
+  }
+
+  /**
+   * @param {vscode.WebviewPanel} panel
+   * @param {vscode.Disposable[]} disposables freed when the panel closes
+   */
+  track(panel, disposables) {
     this.panels.add(panel);
     panel.onDidDispose(() => {
       this.panels.delete(panel);
       disposables.forEach((d) => d.dispose());
     });
+  }
+
+  /**
+   * Opens a compare view: `left` is the older version, `right` the newer one.
+   * Both are shown as <img> data URLs, exactly like the preview.
+   * @param {Side} left
+   * @param {Side} right
+   */
+  openCompare(left, right) {
+    const mediaRoot = vscode.Uri.joinPath(this.context.extensionUri, 'media');
+    const nl = baseName(left.uri);
+    const nr = baseName(right.uri);
+    const title =
+      nl === nr ? `${nr} (${left.label} ↔ ${right.label})` : `${nl} ↔ ${nr}`;
+    const panel = vscode.window.createWebviewPanel(COMPARE_TYPE, title, vscode.ViewColumn.Active, {
+      enableScripts: true,
+      localResourceRoots: [mediaRoot],
+    });
+    panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, 'images', 'icon.png');
+    const webview = panel.webview;
+    const files = { left: cachedRead(left.uri), right: cachedRead(right.uri) };
+    files.left.get();
+    files.right.get();
+    webview.html = this.getCompareHtml(webview, mediaRoot);
+
+    /** @param {'left' | 'right'} name @param {Side} side */
+    const send = async (name, side) => {
+      const r = await files[name].get();
+      webview.postMessage({ type: 'side', side: name, label: side.label, ...r });
+    };
+    const sendLeft = () => send('left', left);
+    const sendRight = () => send('right', right);
+    const reloadLeft = () => {
+      files.left.invalidate();
+      sendLeft();
+    };
+    const reloadRight = () => {
+      files.right.invalidate();
+      sendRight();
+    };
+
+    /** @type {vscode.Disposable[]} */
+    const disposables = [
+      webview.onDidReceiveMessage((msg) => {
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'ready') {
+          sendLeft();
+          sendRight();
+        } else this.onBackground(panel, msg);
+      }),
+      ...watchFile(left.uri, reloadLeft, reloadLeft),
+      ...watchFile(right.uri, reloadRight, reloadRight),
+    ];
+    this.track(panel, disposables);
   }
 
   /**
@@ -173,7 +580,7 @@ class SvgPreviewProvider {
   </button>
 </div>
 <div class="stage" id="stage">
-  <div class="canvas" id="canvas"><img id="img" alt="SVG preview" draggable="false"></div>
+  <div class="canvas" id="canvas" hidden><img id="img" alt="SVG preview" draggable="false"></div>
   <p id="msg" hidden></p>
 </div>
 <div class="crosshair" id="crosshair" hidden>
@@ -183,13 +590,100 @@ class SvgPreviewProvider {
 </body>
 </html>`;
   }
+
+  /**
+   * The compare view: same CSP and background swatches as the preview. The
+   * labels (file names, Git refs, commit hashes) are sent later and set with
+   * textContent, so nothing from the files or the repository is put in this HTML.
+   * @param {vscode.Webview} webview
+   * @param {vscode.Uri} mediaRoot
+   */
+  getCompareHtml(webview, mediaRoot) {
+    const nonce = crypto.randomBytes(16).toString('base64');
+    const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'compare.js'));
+    const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'preview.css'));
+    const compareStyleUri = webview.asWebviewUri(vscode.Uri.joinPath(mediaRoot, 'compare.css'));
+    const { bg, color } = this.getBackground();
+    const csp = [
+      "default-src 'none'",
+      'img-src data: blob:',
+      `style-src ${webview.cspSource}`,
+      `script-src 'nonce-${nonce}'`,
+    ].join('; ');
+
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="${styleUri}">
+<link rel="stylesheet" href="${compareStyleUri}">
+<title>SVG Compare</title>
+</head>
+<body data-bg="${bg}" data-color="${color}" data-mode="side">
+<div class="toolbar" role="toolbar" aria-label="Compare controls">
+  <div class="group" role="group" aria-label="Background">
+    <button class="swatch sw-checker" data-set="checker" title="Checkerboard"></button>
+    <button class="swatch sw-white" data-set="white" title="White"></button>
+    <button class="swatch sw-light" data-set="light" title="Light gray"></button>
+    <button class="swatch sw-dark" data-set="dark" title="Dark gray"></button>
+    <button class="swatch sw-black" data-set="black" title="Black"></button>
+    <label class="swatch sw-custom" title="Custom color"><input type="color" id="color" aria-label="Custom color"></label>
+  </div>
+  <div class="seg" role="group" aria-label="Compare mode">
+    <button data-mode="side" title="Side by side (S)">Side by side</button>
+    <button data-mode="swipe" title="Swipe: drag the divider (W)">Swipe</button>
+    <button data-mode="onion" title="Onion skin: fade between versions (O)">Onion skin</button>
+    <button data-mode="diff" title="Difference: unchanged pixels turn black (D)">Difference</button>
+  </div>
+  <input type="range" id="mix" min="0" max="100" value="50" aria-label="Swipe position">
+  <span class="sep"></span>
+  <div class="zoom-wrap">
+    <button id="zoomLabel" class="zoom-label" title="Choose zoom. Ctrl+wheel or +/- to zoom" aria-haspopup="menu" aria-expanded="false">100%</button>
+    <div id="zoomMenu" class="zoom-menu" role="menu" hidden>
+      <button role="menuitem" data-zoom="0.25">25%</button>
+      <button role="menuitem" data-zoom="0.5">50%</button>
+      <button role="menuitem" data-zoom="1">100%</button>
+      <button role="menuitem" data-zoom="2">200%</button>
+    </div>
+  </div>
+  <button id="fit" class="icon" title="Fit to window (0)" aria-label="Fit to window">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5V2h3M11 2h3v3M14 11v3h-3M5 14H2v-3" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="5" y="5" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+  </button>
+  <button id="actual" class="icon" title="Actual size (1)" aria-label="Actual size">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="11" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4 5h3M4 5v3M12 11H9M12 11V8" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+  </button>
+</div>
+<div class="labels">
+  <span class="tag tag-old" id="labelL" title="Older version"></span>
+  <span class="tag tag-new" id="labelR" title="Newer version"></span>
+</div>
+<div class="stage" id="stage">
+  <div class="canvas">
+    <div class="frame" id="frame">
+      <div class="pane" id="paneL"><img id="imgL" alt="Older version" draggable="false" hidden><p class="side-msg" id="msgL" hidden></p></div>
+      <div class="pane" id="paneR"><img id="imgR" alt="Newer version" draggable="false" hidden><p class="side-msg" id="msgR" hidden></p></div>
+      <div class="divider" id="divider" title="Drag to move the divider"></div>
+    </div>
+  </div>
+</div>
+<script nonce="${nonce}" src="${scriptUri}"></script>
+</body>
+</html>`;
+  }
 }
 
+/** CSS px per unit for absolute lengths (CSS Values: 1in = 96px = 72pt). */
+const PX_PER_UNIT = { '': 1, px: 1, pt: 96 / 72, pc: 16, in: 96, cm: 96 / 2.54, mm: 96 / 25.4, q: 96 / 101.6 };
+
 /**
- * Intrinsic size of an SVG, from the root element's width/height (px or
- * unitless) or else its viewBox. Only numbers leave this function.
+ * Intrinsic size of an SVG in CSS px, from the root element's width/height
+ * (px, unitless or an absolute unit such as pt or mm) or else its viewBox.
+ * Also returns the viewBox, if valid, so the crosshair can show user units.
+ * Only numbers leave this function.
  * @param {string} text
- * @returns {{ w: number, h: number }}
+ * @returns {{ w: number, h: number, vb?: number[] }}
  */
 function svgSize(text) {
   const fallback = { w: 300, h: 150 };
@@ -202,8 +696,11 @@ function svgSize(text) {
   };
   /** @param {string | null} v */
   const len = (v) => {
-    const m = v && /^([0-9]*\.?[0-9]+)\s*(px)?$/i.exec(v);
-    return m ? parseFloat(m[1]) : NaN;
+    // Relative units (%, em, ex) don't match and fall back to the viewBox.
+    const m = v && /^([0-9]*\.?[0-9]+(?:e[+-]?[0-9]+)?)\s*(px|pt|pc|in|cm|mm|q)?$/i.exec(v);
+    if (!m) return NaN;
+    const unit = /** @type {keyof typeof PX_PER_UNIT} */ ((m[2] || '').toLowerCase());
+    return parseFloat(m[1]) * PX_PER_UNIT[unit];
   };
   /** @param {number} n */
   const ok = (n) => Number.isFinite(n) && n > 0 && n < 1e6;
@@ -211,13 +708,16 @@ function svgSize(text) {
   let w = len(attr('width'));
   let h = len(attr('height'));
   const vb = (attr('viewBox') || '').split(/[\s,]+/).map(Number);
-  if (vb.length === 4 && ok(vb[2]) && ok(vb[3])) {
+  const vbOk = vb.length === 4 && Number.isFinite(vb[0]) && Number.isFinite(vb[1])
+    && Math.abs(vb[0]) < 1e6 && Math.abs(vb[1]) < 1e6 && ok(vb[2]) && ok(vb[3]);
+  if (vbOk) {
     const ratio = vb[2] / vb[3];
     if (!ok(w) && ok(h)) w = h * ratio;
     else if (ok(w) && !ok(h)) h = w / ratio;
     else if (!ok(w) && !ok(h)) { w = vb[2]; h = vb[3]; }
   }
-  return ok(w) && ok(h) ? { w, h } : fallback;
+  if (!ok(w) || !ok(h)) return fallback;
+  return vbOk ? { w, h, vb } : { w, h };
 }
 
 function deactivate() {}

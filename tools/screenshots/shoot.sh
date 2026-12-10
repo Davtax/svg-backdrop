@@ -22,6 +22,9 @@ magick montage "$OUT"/{checker,white,dark,custom}.png -resize 50% -tile 2x2 -geo
   -background "#0d1117" "$OUT/grid.png"
 magick "$OUT/grid.png" -resize 1320x -strip images/screenshot-backgrounds.png
 magick "$OUT/checker-crosshair.png" -resize 1320x -strip images/screenshot-crosshair.png
+magick montage "$OUT"/compare-{side,swipe,onion,diff}.png -resize 50% -tile 2x2 -geometry +6+6 \
+  -background "#0d1117" "$OUT/compare-grid.png"
+magick "$OUT/compare-grid.png" -resize 1320x -strip images/screenshot-compare.png
 magick "$OUT/black-zoom-menu.png" -resize 1320x -strip images/screenshot-zoom.png
 rm -rf "$OUT"
 echo "Updated images/screenshot-*.png"

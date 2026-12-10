@@ -30,6 +30,8 @@ size and alignment.
 - **Pan:** drag the image with the mouse.
 - **Crosshair:** a cross that follows the mouse and shows the position in SVG user units, for checking
   alignment.
+- **Visual diffs:** compare two versions of an SVG side by side, with a swipe divider, as an onion
+  skin or as a difference image. Works on Git changes, any commit in the file's history, or two files.
 - **Live reload:** the preview updates when the file changes on disk, for example while you edit it in
   another program.
 - **Safe:** the SVG is shown as an image, so scripts, event handlers and external resources inside it
@@ -46,6 +48,13 @@ The same logo on the checkerboard, white, dark gray and a custom background:
 Pick a preset from the zoom menu, fit the image to the window or show it at its actual size:
 
 ![Zoom menu open over the logo on a black background, at 100%](images/screenshot-zoom.png)
+
+### Compare versions
+
+See what changed in an SVG rather than reading an XML diff. Side by side, swipe, onion skin and
+difference (unchanged pixels turn black):
+
+![The logo's HEAD and working-tree versions in the four compare modes](images/screenshot-compare.png)
 
 ## Usage
 
@@ -66,16 +75,54 @@ When you choose **Open With…**, select **Configure default editor for '*.svg'�
 
 To edit the source of an SVG later, use **Reopen Editor With… → Text Editor**.
 
+### Use it for diffs too
+
+Diffs have their own default editor, so SVG diffs keep opening in VS Code's image preview even
+after the step above. To show both sides of a diff in SVG Backdrop previews, open an SVG diff, click
+the editor name in the top-right corner of the diff (for example **Image Preview**) and pick
+**SVG Backdrop**; then choose **Set Default (Diff Only)** in the same menu so it sticks. Or add
+this to your `settings.json`:
+
+```json
+"workbench.diffEditorAssociations": {
+  "*.svg": "svgBackdrop.preview"
+}
+```
+
+The two previews then show side by side, and **Compare Diff Visually** in the title bar opens them in
+the compare view (or turn on `svgBackdrop.openDiffsVisually`, see below).
+
+### Compare two versions
+
+Each of these opens a compare view, with the older version on the left:
+
+- **From a diff:** when a diff of an SVG is open (for example after clicking a changed file in
+  Source Control, or from the Timeline), click **Compare Diff Visually** (picture icon) in the editor
+  title bar. This works with any diff of two SVGs, not only Git. To skip the extra click, turn on
+  `svgBackdrop.openDiffsVisually`: every SVG diff then opens straight in the compare view.
+- **With HEAD:** right-click an SVG in the Explorer or in Source Control → **Compare Visually with
+  HEAD**, or click the SVG Backdrop icon in the title bar of an SVG Backdrop preview.
+- **With an older commit:** in an SVG Backdrop preview, open the **…** menu → **Compare Visually with
+  Git Revision…** and pick a commit from the file's history.
+- **Two files:** select two SVGs in the Explorer (Ctrl+click) → **Compare Selected SVGs Visually**,
+  or run **SVG Backdrop: Compare Visually with SVG File…** from the Command Palette.
+
+The compare view shares the background with the previews. In swipe mode, drag the divider; in swipe
+and onion-skin modes the slider sets the position or the opacity. The working-tree side updates when
+the file is saved.
+
 ### Keyboard shortcuts
 
 Click the preview first so it has focus.
 
-| Key       | Action                 |
-|-----------|------------------------|
-| `+` / `-` | Zoom in / out          |
-| `0`       | Fit to window          |
-| `1`       | Actual size (100%)     |
-| `c`       | Toggle the crosshair   |
+| Key                   | Action                                                                 |
+|-----------------------|------------------------------------------------------------------------|
+| `+` / `-`             | Zoom in / out                                                          |
+| `0`                   | Fit to window                                                          |
+| `1`                   | Actual size (100%)                                                     |
+| `c`                   | Toggle the crosshair (preview)                                         |
+| `s` / `w` / `o` / `d` | Side by side / swipe / onion skin / difference (compare view)          |
+| `←` / `→`             | Move the swipe divider or change the onion-skin opacity (compare view) |
 
 ## Settings
 
@@ -83,6 +130,7 @@ Click the preview first so it has focus.
 |-----------------------------------|-----------|---------------------------------------------------------------------------------------------------|
 | `svgBackdrop.defaultBackground`  | `checker` | Background used until you pick one in the toolbar: `checker`, `white`, `light`, `dark`, `black` or `custom`. |
 | `svgBackdrop.customColor`        | `#808080` | Color of the `custom` background, as `#rrggbb`.                                                   |
+| `svgBackdrop.openDiffsVisually`  | `false`   | Open diffs of SVG files (Source Control, Timeline, Compare with Selected) in the compare view instead of the diff editor. The diff tab shows briefly, then is replaced. |
 
 ## Security
 
@@ -101,8 +149,10 @@ That is intended.
 
 - Animations made with CSS or SMIL play; animations driven by JavaScript do not.
 - External fonts and images referenced by the SVG are not loaded (see Security).
-- Sizes given in `%` or physical units such as `mm` fall back to the `viewBox`, or to 300 × 150 if there
-  is none.
+- Sizes given in `%`, `em` or `ex` fall back to the `viewBox`, or to 300 × 150 if there is none.
+  Physical units (`pt`, `mm`, `cm`, `in`, `pc`) are converted to pixels at 96 px per inch.
+- The crosshair assumes the default `preserveAspectRatio`; with another value its coordinates can be
+  off when the size and the `viewBox` have different aspect ratios.
 
 ## Development
 

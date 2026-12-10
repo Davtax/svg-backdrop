@@ -1,0 +1,40 @@
+/* Compare view. Loaded after preview.css, which provides the toolbar, stage and backgrounds. */
+
+.toolbar { flex-wrap: wrap; }
+.seg { display: flex; margin-left: 8px; border: 1px solid var(--vscode-contrastBorder, rgba(128,128,128,.5)); border-radius: 3px; overflow: hidden; }
+.seg button { padding: 1px 8px !important; border: 0 !important; border-radius: 0 !important; white-space: nowrap; }
+.seg button + button { border-left: 1px solid var(--vscode-contrastBorder, rgba(128,128,128,.5)) !important; }
+.seg button:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.2)); }
+.seg button[aria-pressed="true"] { background: var(--vscode-button-background, #0078d4); color: var(--vscode-button-foreground, #fff); }
+#mix { width: 110px; margin: 0 4px; accent-color: var(--vscode-focusBorder, #0078d4); }
+#mix[hidden] { display: none; }
+
+/* Which version is which, colored like Git's deleted/added decorations. */
+.labels { display: flex; justify-content: space-between; gap: 16px; padding: 3px 8px; flex: none; font-size: 12px; background: var(--vscode-editor-background); border-bottom: 1px solid var(--vscode-panel-border, transparent); }
+.tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 2px; vertical-align: 0; }
+.tag-old::before { background: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
+.tag-new::before { background: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); }
+.tag-new { text-align: right; }
+
+.frame { position: relative; }
+.pane { position: relative; }
+.pane img { display: block; }
+.pane img[hidden] { display: none; }
+body[data-mode="side"] .frame { display: flex; gap: 16px; align-items: flex-start; }
+body:not([data-mode="side"]) .pane { position: absolute; left: 0; top: 0; }
+
+/* A version that doesn't exist (e.g. a file added since HEAD) or can't be shown. */
+.pane.missing { outline: 1px dashed var(--vscode-descriptionForeground, #888); outline-offset: -1px; }
+.side-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); max-width: 90%; margin: 0; padding: 2px 8px; font-size: 12px; text-align: center; background: var(--vscode-editorWidget-background, #252526); color: var(--vscode-editorWidget-foreground, #ccc); border: 1px solid var(--vscode-editorWidget-border, #454545); border-radius: 2px; }
+.side-msg[hidden], body:not([data-mode="side"]) .side-msg { display: none; }
+
+/* Difference: identical pixels cancel out to black, changes stay bright. */
+body[data-mode="diff"] .frame { background: #000; isolation: isolate; }
+body[data-mode="diff"] #paneR { mix-blend-mode: difference; }
+
+/* Swipe divider: a 1px line with a wider grab area and a handle. */
+.divider { display: none; position: absolute; top: 0; bottom: 0; width: 13px; margin-left: -6px; z-index: 2; cursor: ew-resize; }
+body[data-mode="swipe"] .divider { display: block; }
+.divider::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 1px; background: var(--vscode-focusBorder, #0078d4); box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.divider::after { content: ""; position: absolute; left: 2px; top: 50%; width: 9px; height: 28px; margin-top: -14px; border-radius: 3px; background: var(--vscode-focusBorder, #0078d4); box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
