@@ -7,6 +7,11 @@
   const BACKGROUNDS = ['checker', 'white', 'light', 'dark', 'black', 'custom'];
   const HEX = /^#[0-9a-fA-F]{6}$/;
   const B64 = /^[A-Za-z0-9+/=]*$/;
+  const SVG_MIME = 'image/svg+xml';
+  // The image types the extension sends (its MIME_TYPES); anything else counts as SVG.
+  const MIMES = [SVG_MIME, 'image/png', 'image/apng', 'image/gif', 'image/webp', 'image/avif', 'image/x-icon', 'image/bmp'];
+  /** @param {unknown} m @returns {string} */
+  const checkMime = (m) => (typeof m === 'string' && MIMES.includes(m) ? m : SVG_MIME);
   const MIN_ZOOM = 0.05;
   const MAX_ZOOM = 64;
   const STEPS = [0.05, 0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
@@ -43,12 +48,14 @@
   };
 
   /**
-   * Intrinsic size of the SVG in CSS px, and its viewBox [x, y, w, h] if it
-   * has one (for crosshair coordinates in user units).
+   * Intrinsic size of the image in CSS px (for a raster image, its pixels), and an
+   * SVG's viewBox [x, y, w, h] if it has one (for crosshair coordinates in user units).
    * @type {{w:number, h:number, vb?:number[]}}
    */
   let size = { w: 300, h: 150 };
   let loaded = false;
+  /** A raster image (PNG, GIF…), not an SVG: shown pixelated when enlarged. */
+  let raster = false;
 
   /** @param {number} z */
   const clamp = (z) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
@@ -69,6 +76,8 @@
     const z = currentZoom();
     img.style.width = size.w * z + 'px';
     img.style.height = size.h * z + 'px';
+    // Enlarged pixels stay sharp squares, as in VS Code's image preview.
+    img.classList.toggle('pixelated', raster && z > 1);
     zoomLabel.textContent = loaded ? Math.round(z * 100) + '%' : '–';
     fitBtn.setAttribute('aria-pressed', String(state.fit));
     actualBtn.setAttribute('aria-pressed', String(!state.fit && state.zoom === 1));
@@ -175,7 +184,7 @@
       uy = vb[1] + (uy - (size.h - vb[3] * s) / 2) / s;
     }
     /** @param {number} n */
-    const fmt = (n) => (Math.round(n * 10) / 10).toString();
+    const fmt = (n) => (raster ? Math.floor(n) : Math.round(n * 10) / 10).toString(); // raster: pixel index
     chLabel.textContent = `${fmt(ux)}, ${fmt(uy)}`;
   }
 
@@ -386,17 +395,18 @@
   let restoreScroll = true;
 
   /**
-   * Decodes the SVG and only then shows it: no broken-image icon while loading,
+   * Decodes the image and only then shows it: no broken-image icon while loading,
    * and no blank frame when the file is reloaded.
    * @param {string | null} data base64, already checked; null for the image already in the page
-   * @param {{w:number,h:number,vb?:number[]}} next intrinsic size and viewBox
+   * @param {string} mime checked with checkMime()
+   * @param {{w:number,h:number,vb?:number[]}} next intrinsic size and viewBox of an SVG (unused for raster images)
    */
-  async function show(data, next) {
+  async function show(data, mime, next) {
     const id = ++shown;
     // An SVG shown through <img> is rendered as a static image: its scripts
     // don't run, it can't handle events, and it can't load external
     // resources. The markup never becomes part of this page.
-    const url = data === null ? '' : 'data:image/svg+xml;base64,' + data;
+    const url = data === null ? '' : 'data:' + mime + ';base64,' + data;
     // A new version is decoded off-screen, so the old one stays until it's ready.
     let target = img;
     if (data !== null) {
@@ -411,10 +421,12 @@
     }
     if (id !== shown) return;
     if (!ok) {
-      showError('This SVG could not be rendered.');
+      showError('This image could not be rendered.');
       return;
     }
-    size = next;
+    raster = mime !== SVG_MIME;
+    // A raster image's pixel size comes from the decoded image (reliable, unlike for SVGs).
+    size = raster ? sizeOf(target.naturalWidth, target.naturalHeight) : next;
     if (data !== null) img.src = url; // already decoded: shows at once
     msg.hidden = true;
     canvas.hidden = false;
@@ -431,7 +443,7 @@
     reveal();
   }
 
-  /** @param {unknown} w @param {unknown} h @param {unknown} vb */
+  /** @param {unknown} w @param {unknown} h @param {unknown} [vb] */
   const sizeOf = (w, h, vb) => ({
     ...(validSize(w) && validSize(h) ? { w: /** @type {number} */ (w), h: /** @type {number} */ (h) } : { w: 300, h: 150 }),
     vb: validViewBox(vb) ? vb.slice() : undefined,
@@ -441,7 +453,7 @@
     const m = event.data;
     if (!m || typeof m !== 'object') return;
     if (m.type === 'update' && typeof m.data === 'string' && B64.test(m.data)) {
-      show(m.data, sizeOf(m.w, m.h, m.vb));
+      show(m.data, checkMime(m.mime), sizeOf(m.w, m.h, m.vb));
     } else if (m.type === 'background' && BACKGROUNDS.includes(m.bg) && HEX.test(m.color)) {
       // Picked in another preview.
       state.bg = m.bg;
@@ -454,18 +466,18 @@
   });
 
   img.addEventListener('error', () => {
-    if (img.getAttribute('src')) showError('This SVG could not be rendered.');
+    if (img.getAttribute('src')) showError('This image could not be rendered.');
   });
 
   applyBackground();
   applyCross();
   layout();
-  // The extension puts the file in the page (data URL and size); the image has been
+  // The extension puts the file in the page (data URL, type and SVG size); the image has been
   // loading since the HTML was parsed. Without it (an error), the file comes as a message.
   const inPage = img.getAttribute('src') ? Number(body.dataset.v) || 0 : 0;
   if (inPage) {
     const vb = (body.dataset.vb || '').split(' ').map(Number);
-    show(null, sizeOf(Number(body.dataset.w), Number(body.dataset.h), vb));
+    show(null, checkMime(body.dataset.mime), sizeOf(Number(body.dataset.w), Number(body.dataset.h), vb));
   }
   // The extension answers only if it has a newer version (or an error) than the page.
   vscode.postMessage({ type: 'ready', v: inPage });

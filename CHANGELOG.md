@@ -3,6 +3,16 @@
 All notable changes to this extension are listed here. Versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-14
+
+- Added: raster images with transparency open in SVG Backdrop too: `.png`, `.apng`, `.webp`, `.gif`,
+  `.avif`, `.ico` and `.bmp`, with the same backgrounds, zoom, crosshair (in pixels) and live reload.
+  Zoomed past 100 %, they show sharp square pixels. Like SVGs, they open in SVG Backdrop with
+  **Open With…** or `workbench.editorAssociations`.
+- Added: the compare view and all compare commands work for these images, also mixed (for example an
+  SVG against the PNG exported from it). "Compare Selected SVGs Visually" and "Compare Visually with
+  SVG File…" are renamed to "…Images…".
+
 ## [0.2.0] - 2026-12-10
 
 - Changed: the Marketplace display name is now just "SVG Backdrop".

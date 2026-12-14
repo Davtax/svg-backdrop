@@ -11,6 +11,23 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const B64 = /^[A-Za-z0-9+/=]*$/;
 const BG_KEY = 'svgBackdrop.background';
 const COMPARE_TYPE = 'svgBackdrop.compare';
+const SVG_MIME = 'image/svg+xml';
+/**
+ * Image types the preview opens, by file extension. Raster images are shown the
+ * same way as SVGs (an <img> with a data: URL), so the same protections apply.
+ * Keep in step with the selectors and menu conditions in package.json.
+ */
+const MIME_TYPES = /** @type {Record<string, string>} */ ({
+  svg: SVG_MIME,
+  png: 'image/png',
+  apng: 'image/apng',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  ico: 'image/x-icon',
+  bmp: 'image/bmp',
+});
+const MIMES = Object.values(MIME_TYPES);
 
 /** @typedef {{ uri: vscode.Uri, label: string }} Side */
 
@@ -54,8 +71,14 @@ const keepTabsLoaded = () => vscode.workspace.getConfiguration('svgBackdrop').ge
 
 // ---- compare commands ------------------------------------------------------
 
+/** MIME type of a file we can show, from its extension, or undefined. @param {vscode.Uri} uri */
+const mimeOf = (uri) => {
+  const m = /\.([a-z0-9]+)$/i.exec(uri.path);
+  const ext = m ? m[1].toLowerCase() : '';
+  return Object.prototype.hasOwnProperty.call(MIME_TYPES, ext) ? MIME_TYPES[ext] : undefined;
+};
 /** @param {vscode.Uri} uri */
-const isSvg = (uri) => /\.svg$/i.test(uri.path);
+const isImage = (uri) => mimeOf(uri) !== undefined;
 /** @param {vscode.Uri} uri */
 const baseName = (uri) => uri.path.split('/').pop() || '';
 
@@ -97,7 +120,7 @@ function compareDiff(provider, arg) {
   const group = vscode.window.tabGroups.activeTabGroup;
   const pair = diffPair(provider, group, arg);
   if (!pair) {
-    vscode.window.showInformationMessage('Open a diff of an SVG file first, for example from Source Control.');
+    vscode.window.showInformationMessage('Open a diff of an image first, for example from Source Control.');
     return;
   }
   showVisually(provider, pair);
@@ -174,7 +197,7 @@ function redirectDiffs(provider) {
         const tab = group.activeTab;
         if (!tab || replacing.has(tab)) continue;
         const pair = diffPair(provider, group);
-        if (!pair || !isSvg(pair.original) || !isSvg(pair.modified)) continue;
+        if (!pair || !isImage(pair.original) || !isImage(pair.modified)) continue;
         replacing.add(tab);
         showVisually(provider, pair);
         vscode.window.tabGroups.close(tab).then(undefined, () => undefined);
@@ -208,8 +231,8 @@ async function gitApi() {
  */
 async function compareWithGit(provider, arg, pick) {
   const uri = targetUri(arg);
-  if (!uri || !isSvg(uri)) {
-    vscode.window.showInformationMessage('Select or open an SVG file first.');
+  if (!uri || !isImage(uri)) {
+    vscode.window.showInformationMessage('Select or open an image file first.');
     return;
   }
   const git = await gitApi();
@@ -251,7 +274,7 @@ async function compareWithGit(provider, arg, pick) {
 }
 
 /**
- * Compare two SVG files: the two selected in the Explorer, or one and a file picked in a dialog.
+ * Compare two image files: the two selected in the Explorer, or one and a file picked in a dialog.
  * @param {SvgPreviewProvider} provider
  * @param {any} arg
  * @param {any} [all]
@@ -262,20 +285,20 @@ async function compareFiles(provider, arg, all) {
   if (uris.length !== 2) {
     const first = targetUri(arg);
     if (!first) {
-      vscode.window.showInformationMessage('Select or open an SVG file first.');
+      vscode.window.showInformationMessage('Select or open an image file first.');
       return;
     }
     const picked = await vscode.window.showOpenDialog({
       title: `Compare ${baseName(first)} with…`,
       defaultUri: vscode.Uri.joinPath(first, '..'),
-      filters: { 'SVG images': ['svg'] },
+      filters: { Images: Object.keys(MIME_TYPES) },
       canSelectMany: false,
     });
     if (!picked || !picked[0]) return;
     uris = [first, picked[0]];
   }
-  if (!uris.every(isSvg)) {
-    vscode.window.showInformationMessage('Both files must be SVG files.');
+  if (!uris.every(isImage)) {
+    vscode.window.showInformationMessage('Both files must be images (SVG, PNG, GIF, WebP, AVIF, ICO or BMP).');
     return;
   }
   /** @param {vscode.Uri} u */
@@ -286,11 +309,16 @@ async function compareFiles(provider, arg, all) {
 // ---- file access -------------------------------------------------------------
 
 /**
- * Reads an SVG for the webview: base64 bytes and intrinsic size, or an error text.
+ * Reads an image for the webview: base64 bytes and MIME type, plus for an SVG its
+ * intrinsic size (and viewBox), or an error text. A raster image has no w/h here:
+ * the webview takes its pixel size from the decoded image, which is reliable for
+ * raster formats (unlike SVG, see svgSize()).
  * @param {vscode.Uri} uri
- * @returns {Promise<{ data: string, w: number, h: number, vb?: number[] } | { error: string }>}
+ * @returns {Promise<{ data: string, mime: string, w?: number, h?: number, vb?: number[] } | { error: string }>}
  */
-async function readSvg(uri) {
+async function readImage(uri) {
+  const mime = mimeOf(uri);
+  if (!mime) return { error: 'Not a supported image type.' };
   const tooLarge = { error: 'File too large to preview.' };
   try {
     const stat = await vscode.workspace.fs.stat(uri);
@@ -299,8 +327,9 @@ async function readSvg(uri) {
     if (buf.length > MAX_BYTES) return tooLarge;
     // Git returns an empty file for a path that doesn't exist in that version.
     if (uri.scheme === 'git' && buf.length === 0) return { error: 'Not in this version.' };
+    if (mime !== SVG_MIME) return { data: buf.toString('base64'), mime };
     const size = svgSize(buf.toString('utf8', 0, Math.min(buf.length, 64 * 1024)));
-    return { data: buf.toString('base64'), w: size.w, h: size.h, vb: size.vb };
+    return { data: buf.toString('base64'), mime, w: size.w, h: size.h, vb: size.vb };
   } catch (err) {
     if (uri.scheme === 'git') return { error: 'Not in this version.' };
     if (err instanceof vscode.FileSystemError && err.code === 'FileNotFound') return { error: 'File not found.' };
@@ -315,10 +344,10 @@ async function readSvg(uri) {
  * @param {vscode.Uri} uri
  */
 function cachedRead(uri) {
-  /** @type {ReturnType<typeof readSvg> | undefined} */
+  /** @type {ReturnType<typeof readImage> | undefined} */
   let pending;
   return {
-    get: () => (pending ??= readSvg(uri)),
+    get: () => (pending ??= readImage(uri)),
     invalidate() {
       pending = undefined;
     },
@@ -417,7 +446,7 @@ class SvgPreviewProvider {
     const mediaRoot = vscode.Uri.joinPath(this.context.extensionUri, 'media');
     const webview = panel.webview;
 
-    // Scripts are needed only for our own toolbar. The SVG itself is never
+    // Scripts are needed only for our own toolbar. The image itself is never
     // loaded as a document: the webview gets its bytes and shows them as an <img>.
     webview.options = { enableScripts: true, localResourceRoots: [mediaRoot] };
 
@@ -427,7 +456,7 @@ class SvgPreviewProvider {
     // each time its tab is shown again if previews aren't kept loaded (keepTabsLoaded).
     let closed = false;
     const closing = panel.onDidDispose(() => (closed = true));
-    let content = await readSvg(document.uri);
+    let content = await readImage(document.uri);
     closing.dispose();
     if (closed) return;
     /** Number of the latest read; the webview reports which one it shows. */
@@ -467,7 +496,7 @@ class SvgPreviewProvider {
       // Reload when the file changes on disk.
       ...watchFile(document.uri, async () => {
         const id = ++reads;
-        const next = await readSvg(document.uri);
+        const next = await readImage(document.uri);
         if (disposed || id !== reads) return;
         content = next;
         version++;
@@ -586,13 +615,13 @@ class SvgPreviewProvider {
   }
 
   /**
-   * The preview page. With `content`, the SVG is already in it as the <img> data
-   * URL (checked base64) and its size as data-* numbers, so it shows without
-   * waiting for a message. Errors are never put in the HTML: they are sent as a
-   * message and set with textContent.
+   * The preview page. With `content`, the image is already in it as the <img> data
+   * URL (checked base64, MIME type from our own list) and, for an SVG, its size as
+   * data-* numbers, so it shows without waiting for a message. Errors are never put
+   * in the HTML: they are sent as a message and set with textContent.
    * @param {vscode.Webview} webview
    * @param {vscode.Uri} mediaRoot
-   * @param {Awaited<ReturnType<typeof readSvg>>} [content]
+   * @param {Awaited<ReturnType<typeof readImage>>} [content]
    * @param {number} [version] number of the read in `content`, reported back by the webview
    */
   getHtml(webview, mediaRoot, content, version = 0) {
@@ -605,15 +634,19 @@ class SvgPreviewProvider {
     const num = (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e6;
     let src = '';
     let sizeAttrs = '';
-    if (content && 'data' in content && B64.test(content.data) && num(content.w) && num(content.h)) {
-      src = ` src="data:image/svg+xml;base64,${content.data}"`;
-      sizeAttrs = ` data-v="${Number(version)}" data-w="${content.w}" data-h="${content.h}"`;
-      if (content.vb && content.vb.length === 4 && content.vb.every(num)) sizeAttrs += ` data-vb="${content.vb.join(' ')}"`;
+    if (content && 'data' in content && MIMES.includes(content.mime) && B64.test(content.data)) {
+      const svg = content.mime === SVG_MIME;
+      if (!svg || (num(content.w) && num(content.h))) {
+        src = ` src="data:${content.mime};base64,${content.data}"`;
+        sizeAttrs = ` data-v="${Number(version)}" data-mime="${content.mime}"`;
+        if (svg) sizeAttrs += ` data-w="${content.w}" data-h="${content.h}"`;
+        if (svg && content.vb && content.vb.length === 4 && content.vb.every(num)) sizeAttrs += ` data-vb="${content.vb.join(' ')}"`;
+      }
     }
     /** @param {string} name */
     const pressed = (name) => `aria-pressed="${bg === name}"`;
 
-    // img-src only allows data: (the SVG we create) and blob:. Nothing else
+    // img-src only allows data: (the image we create) and blob:. Nothing else
     // can be fetched, and only our nonce'd script runs.
     const csp = [
       "default-src 'none'",
@@ -629,7 +662,7 @@ class SvgPreviewProvider {
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="${styleUri}">
-<title>SVG Preview</title>
+<title>Image Preview</title>
 </head>
 <body class="pending" data-bg="${bg}" data-color="${color}"${sizeAttrs}>
 <div class="toolbar" role="toolbar" aria-label="Preview controls">
@@ -662,7 +695,7 @@ class SvgPreviewProvider {
   </button>
 </div>
 <div class="stage" id="stage">
-  <div class="canvas" id="canvas" hidden><img id="img" alt="SVG preview" draggable="false"${src}></div>
+  <div class="canvas" id="canvas" hidden><img id="img" alt="Image preview" draggable="false"${src}></div>
   <p id="msg" hidden></p>
 </div>
 <div class="crosshair" id="crosshair" hidden>
@@ -703,7 +736,7 @@ class SvgPreviewProvider {
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="stylesheet" href="${styleUri}">
 <link rel="stylesheet" href="${compareStyleUri}">
-<title>SVG Compare</title>
+<title>Image Compare</title>
 </head>
 <body class="pending" data-bg="${bg}" data-color="${color}" data-mode="side">
 <div class="toolbar" role="toolbar" aria-label="Compare controls">

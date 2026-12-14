@@ -1,7 +1,7 @@
 // @ts-check
 'use strict';
 
-// Compare view: two versions of an SVG, each shown only as an <img> data URL.
+// Compare view: two versions of an image (SVG or raster), each shown only as an <img> data URL.
 (function () {
   // @ts-ignore provided by the webview host
   const vscode = acquireVsCodeApi();
@@ -9,6 +9,11 @@
   const MODES = ['side', 'swipe', 'onion', 'diff'];
   const HEX = /^#[0-9a-fA-F]{6}$/;
   const B64 = /^[A-Za-z0-9+/=]*$/;
+  const SVG_MIME = 'image/svg+xml';
+  // The image types the extension sends (its MIME_TYPES); anything else counts as SVG.
+  const MIMES = [SVG_MIME, 'image/png', 'image/apng', 'image/gif', 'image/webp', 'image/avif', 'image/x-icon', 'image/bmp'];
+  /** @param {unknown} m @returns {string} */
+  const checkMime = (m) => (typeof m === 'string' && MIMES.includes(m) ? m : SVG_MIME);
   const MIN_ZOOM = 0.05;
   const MAX_ZOOM = 64;
   const STEPS = [0.05, 0.1, 0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
@@ -30,14 +35,14 @@
 
   /**
    * @typedef {{ pane: HTMLElement, img: HTMLImageElement, msg: HTMLElement, label: HTMLElement,
-   *   name: string, size: {w:number,h:number} | null, error: string, shown: number }} SideView
+   *   name: string, size: {w:number,h:number} | null, error: string, shown: number, raster: boolean }} SideView
    * size is null until the version is loaded or when it can't be shown. shown counts
    * updates, so a slow decode can't replace a newer version.
    */
   /** @param {string} s @returns {SideView} */
   const side = (s) => ({
     pane: $('pane' + s), img: /** @type {HTMLImageElement} */ ($('img' + s)), msg: $('msg' + s),
-    label: $('label' + s), name: '', size: null, error: '', shown: 0,
+    label: $('label' + s), name: '', size: null, error: '', shown: 0, raster: false,
   });
   const sides = { left: side('L'), right: side('R') };
 
@@ -82,6 +87,8 @@
       const h = sz.h * z + 'px';
       s.img.style.width = s.pane.style.width = w;
       s.img.style.height = s.pane.style.height = h;
+      // Enlarged pixels of a raster image stay sharp squares.
+      s.img.classList.toggle('pixelated', s.raster && z > 1);
     }
     // Overlay modes stack both panes in one box as large as the larger version.
     frame.style.width = state.mode === 'side' ? '' : Math.max(l.w, r.w) * z + 'px';
@@ -359,16 +366,20 @@
       s.name = typeof m.label === 'string' ? m.label.slice(0, 300) : '';
       const id = ++s.shown;
       if (typeof m.data === 'string' && B64.test(m.data)) {
-        const size = validSize(m.w) && validSize(m.h) ? { w: m.w, h: m.h } : FALLBACK;
+        const mime = checkMime(m.mime);
+        const raster = mime !== SVG_MIME;
         // Shown as an image: its scripts don't run and it loads nothing.
         // Decoded off-screen first, so no broken-image icon or blank frame shows.
-        const url = 'data:image/svg+xml;base64,' + m.data;
+        const url = 'data:' + mime + ';base64,' + m.data;
         const probe = new Image();
         probe.src = url;
         probe.decode().then(
           () => {
             if (id !== s.shown) return;
-            s.size = size;
+            // A raster image's pixel size comes from the decoded image; an SVG's from the extension.
+            const [w, h] = raster ? [probe.naturalWidth, probe.naturalHeight] : [m.w, m.h];
+            s.size = validSize(w) && validSize(h) ? { w, h } : FALLBACK;
+            s.raster = raster;
             s.error = '';
             s.img.src = url;
             render(s);
@@ -376,7 +387,7 @@
           () => {
             if (id !== s.shown) return;
             s.size = null;
-            s.error = 'This SVG could not be rendered.';
+            s.error = 'This image could not be rendered.';
             s.img.removeAttribute('src');
             render(s);
           }
@@ -398,7 +409,7 @@
     s.img.addEventListener('error', () => {
       if (!s.img.getAttribute('src')) return;
       s.size = null;
-      s.error = 'This SVG could not be rendered.';
+      s.error = 'This image could not be rendered.';
       render(s);
     });
   }

@@ -45,6 +45,23 @@ Press `1` (actual size): the zoom label must read 100 % and the drawing must hav
 | `name with spaces.svg`, `ñandú-acentos.svg` | The file opens and shows its text. Edit and save it: the preview updates. |
 | `live-edit.svg` | Keep it open, change `fill="#3a3"` to `fill="#e33"` in a text editor and save: the preview turns red. |
 
+## raster/
+
+Open each with "Open With…" → "SVG Backdrop". Each must show on the checkerboard with its transparent
+parts see-through, and the crosshair must read whole pixels (`120, 79` near the centre of a 240 × 160
+image).
+
+| File | Expected | Size at 100 % |
+| --- | --- | --- |
+| `transparency.png`, `.webp`, `.avif`, `.bmp` | The three half-transparent circles of `rendering/transparency.svg`. | 240 × 160 |
+| `white-artwork.gif` | White star (GIF transparency is on/off, so its edges are jagged). Invisible on white. | 128 × 128 |
+| `icon.ico` | The extension's logo. The file holds 64, 32 and 16 px images; the largest is shown. | 64 × 64 |
+| `pixels-16.png` | Red, green and blue squares. At 1600 % each pixel is a sharp square, not a blur; at 100 % and below the image is smoothed. | 16 × 16 |
+
+- Compare `compare/before.png` with `compare/after.png`: the same results as `before.svg` / `after.svg`
+  in every mode. Compare `compare/before.svg` with `compare/before.png` (an SVG against a PNG): both
+  show; in difference mode only edges and the text differ (the PNG was rendered by ImageMagick).
+
 ## errors/
 
 | File | Expected |

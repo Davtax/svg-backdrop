@@ -75,7 +75,7 @@ function page(s) {
   // The preview gets the SVG in its HTML, as in VS Code; the compare view gets both versions as messages.
   let html = s.compare
     ? provider.getCompareHtml(webview, media)
-    : provider.getHtml(webview, media, { data: b64, w: 256, h: 256 }, 1);
+    : provider.getHtml(webview, media, { data: b64, mime: 'image/svg+xml', w: 256, h: 256 }, 1);
   const tab = s.compare ? 'icon.svg (HEAD ↔ Working Tree)' : 'icon.svg';
   html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, ''); // harness only: allow the stub script
   html = html.replace('</head>', `<style>${theme}</style></head>`);

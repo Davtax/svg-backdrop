@@ -6,7 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A VS Code extension that previews `.svg` files with a background you can switch (checker, light,
 dark or a custom color). **Opening an SVG must not open its source code:** the preview is a custom
-editor for `*.svg`, not a "preview to the side" command.
+editor for `*.svg`, not a "preview to the side" command. Raster images that can be transparent
+(`png apng gif webp avif ico bmp`) open in the same editor and compare view: `MIME_TYPES` in
+`extension.js` lists them, and must stay in step with the `selector` and the `resourceExtname`
+menu conditions in `package.json` and the `MIMES` lists in `media/preview.js` / `compare.js`.
 
 ## Commands
 
@@ -27,7 +30,7 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
   Update the README when features, shortcuts or settings change, and rerun
   `bash tools/screenshots/shoot.sh` (README screenshots, from the real webview) when the UI changes.
 - There are no automated tests. `test/` holds manual test files in `security/`, `sizes/`,
-  `rendering/`, `errors/`, `compare/` and `real/` (real figures from plotting and drawing programs); `test/README.md` says what each must show. The key one is
+  `rendering/`, `raster/`, `errors/`, `compare/` and `real/` (real figures from plotting and drawing programs); `test/README.md` says what each must show. The key one is
   `test/security/malicious.svg`: a green circle reading "safe", with no red background, no "HACKED"
   text and no network request.
 
@@ -54,6 +57,10 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
   without its image. A newer SVG is decoded off-screen and only then put in the visible `<img>`; an
   update counter drops results that arrive after a newer one. The compare view reveals once both
   sides are rendered. Its sides are still read with `cachedRead()` and sent after `ready`.
+- For a raster image the extension sends no size: the webview takes `naturalWidth`/`naturalHeight`
+  after decoding (reliable for raster formats), shows the crosshair in whole pixels, and sets
+  `image-rendering: pixelated` (class `pixelated`) above 100 %. Messages and `data-mime` carry the
+  MIME type; the webview accepts only its `MIMES` list (anything else counts as SVG).
 - The extension also reads the SVG's intrinsic size in CSS px (`svgSize()`, from `width`/`height`
   in px, unitless or an absolute unit (pt, pc, in, cm, mm, Q; converted at 96 px/in), otherwise from
   `viewBox`, otherwise 300×150) and sends it as `w`/`h`, plus the viewBox as `vb` if valid. Zoom works
@@ -81,7 +88,7 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
   take two files. Versions arrive as `{type:'side', side, label, data, w, h}` or `{…, error}`. Labels
   (file names, refs) are set with `textContent`, never in the HTML. Compare panels join the same
   background sharing as previews.
-- `readSvg()` reads any URI (also `git:`; Git returns an empty file for a path missing in that version).
+- `readImage()` reads any URI (also `git:`; Git returns an empty file for a path missing in that version).
   `watchFile()` skips read-only file systems such as `git:`.
 - `package.json` uses `priority: "option"`, so the built-in image preview stays the default. Users
   pick this one with "Reopen Editor With…" or `workbench.editorAssociations`.
@@ -90,7 +97,8 @@ created inside OneDrive (put them under `C:\dev\` if they ever become necessary)
 
 Any change must keep all of these:
 
-1. The SVG is shown **only** as `<img src="data:image/svg+xml;base64,…">`. In image mode the browser
+1. The SVG is shown **only** as `<img src="data:image/svg+xml;base64,…">` (raster images likewise, with
+   their MIME type from the `MIME_TYPES` allowlist). In image mode the browser
    runs no scripts or event handlers in the SVG and loads no external resources. Never insert SVG
    markup into the DOM (`innerHTML`, `<object>`, `<iframe>`, `<embed>`, inline `<svg>`).
 2. CSP: `default-src 'none'; img-src data: blob:; style-src <cspSource>; script-src 'nonce-…'`.
@@ -98,5 +106,5 @@ Any change must keep all of these:
    `media/compare.js` (compare view).
 3. `localResourceRoots` is limited to `media/`.
 4. Anything placed in the HTML or set as a style is checked first: the background must be one of
-   the allowed names, the color must match `^#[0-9a-fA-F]{6}$`, and the base64 payload must match
+   the allowed names, the color must match `^#[0-9a-fA-F]{6}$`, the MIME type must be in `MIMES`, and the base64 payload must match
    `^[A-Za-z0-9+/=]*$`. Error text is set with `textContent`. Files over 20 MB are refused.
